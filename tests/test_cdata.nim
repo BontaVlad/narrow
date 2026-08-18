@@ -16,6 +16,20 @@ suite "C Data Interface - RecordBatch":
     check arrPtr != nil
     check schPtr != nil
 
+  test "export record batch array without schema":
+    let schema = newSchema([newField[int32]("id")])
+    let arr = newArray(@[1'i32, 2, 3])
+    let batch = newRecordBatch(schema, arr)
+    let cAbiArray = batch.exportRecordBatchArray()
+    check cAbiArray != nil
+
+  test "export sliced record batch array without schema":
+    let schema = newSchema([newField[int32]("id")])
+    let arr = newArray(@[1'i32, 2, 3, 4])
+    let batch = newRecordBatch(schema, arr).slice(1, 2)
+    let cAbiArray = batch.exportRecordBatchArray()
+    check cAbiArray != nil
+
 suite "C Data Interface - RecordBatchReader":
   test "export reader":
     let schema = newSchema([newField[int32]("x")])

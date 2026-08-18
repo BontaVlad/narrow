@@ -16,6 +16,18 @@ proc exportRecordBatch*(batch: RecordBatch): (pointer, pointer) =
   verify garrow_record_batch_export(batch.toPtr, addr cArray, addr cSchema)
   result = (cArray, cSchema)
 
+proc exportRecordBatchArray*(batch: RecordBatch): pointer =
+  ## Exports only the `ArrowArray` C Data Interface struct.
+  ##
+  ## Arrow GLib supports a nil schema output for this operation. Callers that
+  ## already converted the record-batch schema can therefore avoid creating
+  ## and releasing an unused schema for every sliced or streaming window.
+  ## The returned outer struct is owned by the caller. Its release callback
+  ## owns the Arrow buffers until a consumer takes ownership of the array.
+  var cArray: gpointer
+  verify garrow_record_batch_export(batch.toPtr, addr cArray, nil)
+  cArray
+
 proc importRecordBatchReader*(cAbiArrayStream: pointer): RecordBatchReader =
   ## Imports a RecordBatchReader from an Arrow C Data Interface
   ## `ArrowArrayStream`.
