@@ -1,7 +1,7 @@
 import std/strutils, options
 import unittest2
 import testfixture
-import ../src/narrow/[core/ffi, core/debug, compute/expressions, types/gtypes, column/primitive, tabular/table, tabular/batch, column/metadata, io/parquet]
+import ../src/narrow/[core/ffi, compute/expressions, types/gtypes, column/primitive, tabular/table, tabular/batch, column/metadata, io/parquet]
 
 suite "Datum - Construction and Basic Operations":
   test "Create Datum from Array and verify type checking":

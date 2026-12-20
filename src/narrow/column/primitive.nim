@@ -584,9 +584,11 @@ proc `==`*[T](a: Array[T], b: openArray[T]): bool =
   if a.len != b.len:
     return false
 
-  for i in a:
-    if not i in b:
+  var i = 0
+  for v in a:
+    if v != b[i]:
       return false
+    inc i
   return true
 
 proc len*(ar: Array): int =
