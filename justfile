@@ -51,6 +51,29 @@ test-debug-par: (_run-tests "true" "8" "orc" "debug" "true")
 test-release: (_run-tests "false" "4" "orc" "release" "false")
 test-arc: (_run-tests "false" "4" "arc" "debug" "true")
 
+# Supported Arrow GLib releases, oldest first (keep in sync with
+# MinArrowGlib/MaxTestedArrowGlib in src/narrow/core/sysdeps.nim).
+arrow_versions := "24.0.0 25.0.1 26.0.1"
+
+# Sources are mounted read-only; nothing is installed on the host. Extra args
+# are recipes to run inside (default: test-debug test-release), e.g.
+#   just docker-test 24.0.0 test-release
+# Run the suites in a clean Ubuntu container against one Arrow GLib release.
+docker-test arrow="26.0.1" *recipes="":
+    docker build -q -t narrow-test:arrow-{{arrow}} --build-arg ARROW_VERSION={{arrow}} docker
+    docker run --rm --cap-add=SYS_PTRACE -v "{{justfile_directory()}}:/src/narrow:ro" narrow-test:arrow-{{arrow}} {{recipes}}
+
+# docker-test against every supported Arrow GLib release.
+docker-matrix *recipes="":
+    #!/usr/bin/env bash
+    set -uo pipefail
+    failed=()
+    for v in {{arrow_versions}}; do
+        just docker-test "$v" {{recipes}} || failed+=("$v")
+    done
+    if (( ${#failed[@]} )); then echo "FAILED: Arrow GLib ${failed[*]}" >&2; exit 1; fi
+    echo "all passed: Arrow GLib {{arrow_versions}}"
+
 # Build and debug a single file with lldb
 dbg file:
     #!/usr/bin/env bash
@@ -454,7 +477,9 @@ _run-tests parallel cores mm mode leaks:
         fi
 
         echo "==> $file"
-        eval nim c $flags -o:"$outdir/$name" "$file"
+        # Explicit returns: callers use `run_test ... || ...`, which disables
+        # `set -e` inside the function.
+        eval nim c $flags -o:"$outdir/$name" "$file" || return 1
 
         ASAN_OPTIONS="$ASAN_OPTIONS" \
         LSAN_OPTIONS="$LSAN_OPTIONS" \
@@ -466,14 +491,19 @@ _run-tests parallel cores mm mode leaks:
     export OUT_ROOT MM MODE CC ASAN_OPTIONS LSAN_OPTIONS
     export BASE_FLAGS DEBUG_FLAGS SANITIZER_FLAGS RELEASE_FLAGS
 
+    # Run every file and fail at the end, so one broken file doesn't hide the
+    # results of the rest.
+    status=0
     if [[ "$PARALLEL" == "true" ]]; then
         printf '%s\n' "${TEST_FILES[@]}" \
-            | xargs -P "$CORES" -I {} bash -c 'run_test "$1"' _ {}
+            | xargs -P "$CORES" -I {} bash -c 'run_test "$1" || { echo "FAILED: $1" >&2; exit 1; }' _ {} \
+            || status=1
     else
         for file in "${TEST_FILES[@]}"; do
-            run_test "$file"
+            run_test "$file" || { echo "FAILED: $file" >&2; status=1; }
         done
     fi
+    exit "$status"
 
 _run-tests-gcov:
     #!/usr/bin/env bash
