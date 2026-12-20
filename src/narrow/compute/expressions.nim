@@ -828,14 +828,6 @@ proc `<=`*(a, b: Scalar): bool =
   ## Compare scalar <= scalar. Only works for numeric scalars.
   a < b or a == b
 
-proc `>`*(a, b: Scalar): bool =
-  ## Compare scalar > scalar. Only works for numeric scalars.
-  b < a
-
-proc `>=`*(a, b: Scalar): bool =
-  ## Compare scalar >= scalar. Only works for numeric scalars.
-  b < a or a == b
-
 # ============================================================================
 # Expression Constructors — Leaf Nodes
 # ============================================================================
@@ -1058,20 +1050,27 @@ proc col*(name: sink string): Expression =
 proc `==`*[T: DatumCompatible](a: Expression, b: T): Expression =
   eq(a, b)
 
-proc `!=`*[T: DatumCompatible](a: Expression, b: T): Expression =
-  neq(a, b)
-
 proc `<`*[T: DatumCompatible](a: Expression, b: T): Expression =
   lt(a, b)
 
 proc `<=`*[T: DatumCompatible](a: Expression, b: T): Expression =
   le(a, b)
 
+# These build Arrow expression trees and return Expression (not bool), so
+# Nim's InvalidCmpOp warning does not apply; they must keep their direction
+# because `a > b` cannot be rewritten to `b < a` (T is not an Expression).
+{.push warning[InvalidCmpOp]: off.}
+
+proc `!=`*[T: DatumCompatible](a: Expression, b: T): Expression =
+  neq(a, b)
+
 proc `>`*[T: DatumCompatible](a: Expression, b: T): Expression =
   gt(a, b)
 
 proc `>=`*[T: DatumCompatible](a: Expression, b: T): Expression =
   ge(a, b)
+
+{.pop.}
 
 # ============================================================================
 # Operator Overloading — Logical

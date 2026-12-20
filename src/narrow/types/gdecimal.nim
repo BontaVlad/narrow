@@ -44,12 +44,6 @@ proc `<`*(a, b: Decimal128): bool =
 proc `<=`*(a, b: Decimal128): bool =
   garrow_decimal128_less_than_or_equal(a.handle, b.handle).bool
 
-proc `>`*(a, b: Decimal128): bool =
-  garrow_decimal128_greater_than(a.handle, b.handle).bool
-
-proc `>=`*(a, b: Decimal128): bool =
-  garrow_decimal128_greater_than_or_equal(a.handle, b.handle).bool
-
 proc `+`*(a, b: Decimal128): Decimal128 =
   result.handle = garrow_decimal128_plus(a.handle, b.handle)
 
@@ -111,12 +105,6 @@ proc `<`*(a, b: Decimal256): bool =
 
 proc `<=`*(a, b: Decimal256): bool =
   garrow_decimal256_less_than_or_equal(a.handle, b.handle).bool
-
-proc `>`*(a, b: Decimal256): bool =
-  garrow_decimal256_greater_than(a.handle, b.handle).bool
-
-proc `>=`*(a, b: Decimal256): bool =
-  garrow_decimal256_greater_than_or_equal(a.handle, b.handle).bool
 
 proc `+`*(a, b: Decimal256): Decimal256 =
   result.handle = garrow_decimal256_plus(a.handle, b.handle)
@@ -458,12 +446,6 @@ proc `<`*(a, b: Decimal32): bool =
 proc `<=`*(a, b: Decimal32): bool =
   garrow_decimal32_less_than_or_equal(a.handle, b.handle).bool
 
-proc `>`*(a, b: Decimal32): bool =
-  garrow_decimal32_greater_than(a.handle, b.handle).bool
-
-proc `>=`*(a, b: Decimal32): bool =
-  garrow_decimal32_greater_than_or_equal(a.handle, b.handle).bool
-
 proc `+`*(a, b: Decimal32): Decimal32 =
   result.handle = garrow_decimal32_plus(a.handle, b.handle)
 
@@ -530,12 +512,6 @@ proc `<`*(a, b: Decimal64): bool =
 
 proc `<=`*(a, b: Decimal64): bool =
   garrow_decimal64_less_than_or_equal(a.handle, b.handle).bool
-
-proc `>`*(a, b: Decimal64): bool =
-  garrow_decimal64_greater_than(a.handle, b.handle).bool
-
-proc `>=`*(a, b: Decimal64): bool =
-  garrow_decimal64_greater_than_or_equal(a.handle, b.handle).bool
 
 proc `+`*(a, b: Decimal64): Decimal64 =
   result.handle = garrow_decimal64_plus(a.handle, b.handle)

@@ -49,7 +49,8 @@ proc getRowGroupPrivateOwner*(
   result = cast[ptr ptr GParquetFileMetadata](cast[uint](priv) + 8)[]
 
 proc `=destroy`*(rgm: RowGroupMetadata) =
-  g_object_unref(rgm.handle)
+  if not isNil(rgm.handle):
+    g_object_unref(rgm.handle)
   # if not isNil(rgm.handle):
   #   # Workaround: manually unref the owner that Arrow GLib leaks
   #   let owner = getRowGroupPrivateOwner(rgm.handle)
