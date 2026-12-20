@@ -1,11 +1,11 @@
 import std/[os, strformat, strutils, sequtils, parseutils]
 
-version       = "0.0.1"
+version       = "0.1.0"
 author        = "Sergiu Vlad Bonta"
 description   = "A Nim wrapper around the Apache Arrow C API."
 license       = "MIT"
 srcDir        = "src"
-installExt    = @["nim"]
+installExt    = @["nim", "c"]
 
 requires "nim >= 2.2.6"
 requires "unittest2 >= 0.2.3"
@@ -31,5 +31,5 @@ task format, "Recursively format all Nim files in a specific directory":
         echo output
 
 task docs, "Generate documentation with runnable examples":
-  let libs = gorge("pkg-config --libs arrow-dataset-glib parquet-glib")
-  exec "nim doc --docCmd:\"--passL:'" & libs & "'\" --project --outdir:docs src/narrow.nim"
+  # narrow/core/sysdeps adds the Arrow GLib flags for the runnable examples.
+  exec "nim doc --project --outdir:docs src/narrow.nim"

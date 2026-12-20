@@ -21,22 +21,19 @@ when defined(useFuthark):
 
     outputPath currentSourcePath.parentDir / "generated.nim"
 else:
-  include "generated.nim"
+  # Compiler/linker flags and the Arrow GLib version come from sysdeps, so
+  # programs importing narrow need no pkg-config flags of their own.
+  import ./sysdeps
+  export sysdeps
 
-  # Link Arrow/GLib libraries so downstream consumers don't need to manage
-  # pkg-config flags themselves. These pragmas are processed when any module
-  # imports narrow/core/ffi (which is imported by the main narrow module).
+  # Generated from the oldest supported headers (MinArrowGlib); bindings whose
+  # signature changed since then live in compat.nim. After regenerating, delete
+  # every function compat.nim declares from generated.nim.
+  include "generated.nim"
+  include "compat.nim"
+
   when not defined(nimsuggest):
-    {.
-      passC: gorge(
-        "pkg-config --cflags arrow-glib parquet-glib gobject-2.0 glib-2.0 2>/dev/null || true"
-      )
-    .}
-    {.
-      passL: gorge(
-        "pkg-config --libs arrow-glib parquet-glib gobject-2.0 glib-2.0 2>/dev/null || true"
-      )
-    .}
+    {.compile: "abi_check.c".}
 
   proc g_type_name*(gtype: GType): cstring {.cdecl, importc: "g_type_name".}
 
