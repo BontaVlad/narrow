@@ -8,7 +8,7 @@ nimbledeps
 atlas.lock
 
 # Compiled binaries (no extensions on Linux)
-narrow
+/narrow
 narrow.out
 src/narrow.out
 src/narrow/column/primitive
@@ -67,6 +67,6 @@ FEATURE_MANUAL.md
 
 # Pre-built third-party
 nlvm-linux-da658c6/
-arrow/
+/arrow/
 nimpkg.py
-narrow/
+/narrow/

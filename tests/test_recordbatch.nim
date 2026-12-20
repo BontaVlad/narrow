@@ -8,7 +8,7 @@ suite "RecordBatch - Construction":
   test "Create from schema and arrays":
     let schema = newSchema([
       newField[int32]("col1"),
-      newField["string"]("col2")
+      newField[string]("col2")
     ])
 
     let seq1 = @[1'i32, 2'i32, 3'i32]

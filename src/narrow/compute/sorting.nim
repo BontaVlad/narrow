@@ -33,7 +33,13 @@ arcGObject:
 
 proc newSortKey*(name: string, order: SortOrder = Ascending): SortKey =
   ## Create a sort key from a column name and optional sort order.
-  let handle = verify garrow_sort_key_new(name.cstring, order.GArrowSortOrder)
+  when arrowAtLeast(25, 0):
+    # AtEnd is what Arrow GLib 24 does, where nulls cannot be placed per key.
+    let handle = verify garrow_sort_key_new(
+      name.cstring, order.GArrowSortOrder, GARROW_NULL_PLACEMENT_AT_END
+    )
+  else:
+    let handle = verify garrow_sort_key_new(name.cstring, order.GArrowSortOrder)
   result.handle = handle
 
 proc newSortOptions*(keys: openArray[SortKey]): SortOptions =

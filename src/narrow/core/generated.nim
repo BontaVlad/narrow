@@ -28760,9 +28760,6 @@ proc garrow_array_sort_options_equal*(
 ): gboolean {.cdecl, importc: "garrow_array_sort_options_equal".}
 
 proc garrow_sort_key_get_type*(): GType {.cdecl, importc: "garrow_sort_key_get_type".}
-proc garrow_sort_key_new*(
-  target: cstring, order: GArrowSortOrder, error: ptr ptr GError
-): ptr GArrowSortKey {.cdecl, importc: "garrow_sort_key_new".}
 
 proc garrow_sort_key_equal*(
   sort_key: ptr GArrowSortKey, other_sort_key: ptr GArrowSortKey

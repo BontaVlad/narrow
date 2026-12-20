@@ -8,27 +8,9 @@
 # Project paths ---
 switch("path", "$projectDir/../src")
 
-# --- pkg-config flags (safe for LSP) ---
-when not defined(nimsuggest):
-  let libs = gorge("pkg-config --libs arrow-dataset-glib parquet-glib")
-  if libs.len > 0:
-    switch("passL", libs)
-
-  let cflags = gorge("pkg-config --cflags arrow-dataset-glib parquet-glib")
-  if cflags.len > 0:
-    switch("passC", cflags)
-
-  # --- Arrow version check ---
-  import std/[strutils, parseutils]
-  let arrowVer = gorge("pkg-config --modversion arrow-glib")
-  if arrowVer.len > 0:
-    let majorDot = arrowVer.find('.')
-    if majorDot > 0:
-      let majorStr = arrowVer[0 ..< majorDot]
-      var major: int
-      if parseInt(majorStr, major) == majorStr.len and major < 24:
-        echo "ERROR: Arrow GLib >= 24.0.0 is required. Found: " & arrowVer
-        quit(1)
+# Arrow GLib discovery, version checks and link flags live in
+# src/narrow/core/sysdeps.nim, so they also apply to programs that use narrow
+# as a dependency (Nim never loads a dependency's config.nims).
 
 # --- Sanitizers ---
 when defined(useSanitizers):
