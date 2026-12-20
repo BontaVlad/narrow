@@ -348,8 +348,15 @@ proc `$`*[K, V](arr: MapArray[K, V]): string =
 # MapArrayBuilder
 # ============================================================================
 
-type MapArrayBuilder*[K: ArrowValue, V: ArrowValue] = object
-  ## Builder for `MapArray[K, V]`.
+type MapArrayBuilder*[K, V] = object
+  ## Builder for `MapArray[K, V]`. Create it with `newMapArrayBuilder`, which
+  ## requires `K` and `V` to be `ArrowValue`s.
+  ##
+  ## The constraint is deliberately not on the type: a generic type whose
+  ## parameters share one type class binds them to a single type, so
+  ## `[K: ArrowValue, V: ArrowValue]` only accepted K == V. Nim 2.2 never
+  ## checked it through the constructor's return type; Nim 2.4 does. Procs
+  ## bind each parameter independently, so the constructor keeps it.
   handle: ptr GArrowMapArrayBuilder
 
 proc `=destroy`*[K, V](builder: MapArrayBuilder[K, V]) =

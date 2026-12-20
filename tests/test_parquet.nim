@@ -253,7 +253,7 @@ suite "FileWriter Enhancements":
     check reader.nRows == 3
 
   test "Test writeTable works with record batches":
-    let schema = newSchema([newField[int32]("col1"), newField["string"]("col2")])
+    let schema = newSchema([newField[int32]("col1"), newField[string]("col2")])
 
     let seq1 = @[1'i32, 2'i32, 3'i32]
     let seq2 = @["a", "b", "c"]
