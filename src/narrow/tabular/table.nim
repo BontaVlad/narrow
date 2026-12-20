@@ -349,6 +349,58 @@ proc newRecordBatchReader*(table: ArrowTable): RecordBatchReader =
   result.handle =
     cast[ptr GArrowRecordBatchReader](garrow_table_batch_reader_new(table.toPtr))
 
+# Column cache. `garrow_table_get_column_data` returns a new
+# GArrowChunkedArray wrapper on every call, so per-row access would rebuild
+# each column's chunk index every time. The table keeps one handle per
+# column, filled on first use and attached as qdata; GLib frees them with the
+# table. Plain C memory and calls only, so any thread may release it.
+
+type ColumnCache = object
+  n: int
+  cols: ptr UncheckedArray[ptr GArrowChunkedArray] ## owned; nil until used
+
+let columnCacheQuark = g_quark_from_static_string("narrow-column-cache")
+
+proc freeColumnCache(p: gpointer) {.cdecl, gcsafe, raises: [].} =
+  let cache = cast[ptr ColumnCache](p)
+  for k in 0 ..< cache.n:
+    if not cache.cols[k].isNil:
+      g_object_unref(cache.cols[k])
+  g_free(cache.cols)
+  g_free(p)
+
+proc columnHandle(tbl: ArrowTable, idx: int): ptr GArrowChunkedArray =
+  ## Borrowed handle of column `idx`: the same object on every call.
+  let obj = cast[ptr GObject](tbl.handle)
+  var cache = cast[ptr ColumnCache](g_object_get_qdata(obj, columnCacheQuark))
+  if cache.isNil:
+    let fresh = cast[ptr ColumnCache](g_malloc0(sizeof(ColumnCache).gsize))
+    fresh.n = garrow_table_get_n_columns(tbl.handle).int
+    fresh.cols = cast[ptr UncheckedArray[ptr GArrowChunkedArray]](
+      g_malloc0((max(fresh.n, 1) * sizeof(pointer)).gsize)
+    )
+    if g_object_replace_qdata(obj, columnCacheQuark, nil, fresh, freeColumnCache, nil) != 0:
+      cache = fresh
+    else:
+      freeColumnCache(fresh)
+      cache = cast[ptr ColumnCache](g_object_get_qdata(obj, columnCacheQuark))
+  if idx < 0 or idx >= cache.n:
+    raise newException(IndexDefect, "Column index out of bounds: " & $idx)
+  result = atomicLoadN(cache.cols[idx].addr, ATOMIC_ACQUIRE)
+  if result.isNil:
+    let fresh = garrow_table_get_column_data(tbl.handle, idx.gint)
+    var expected: ptr GArrowChunkedArray = nil
+    if atomicCompareExchangeN(
+      cache.cols[idx].addr, expected.addr, fresh, false, ATOMIC_ACQ_REL, ATOMIC_ACQUIRE
+    ):
+      result = fresh
+    else:
+      g_object_unref(fresh)
+      result = expected
+
+proc columnRef[T](tbl: ArrowTable, idx: int): ChunkedArray[T] =
+  newChunkedArray[T](cast[ptr GArrowChunkedArray](g_object_ref(tbl.columnHandle(idx))))
+
 proc getColumnData*[T](tbl: ArrowTable, idx: int): ChunkedArray[T] =
   ## Returns the data of the `idx`-th column as a `ChunkedArray[T]`.
   ## In debug mode, the column type is checked against `T`.
@@ -358,13 +410,11 @@ proc getColumnData*[T](tbl: ArrowTable, idx: int): ChunkedArray[T] =
     let dataType = field.dataType
     dataType.checkType(T)
 
-  let handle = garrow_table_get_column_data(tbl.handle, idx.gint)
-  result = newChunkedArray[T](handle)
+  result = tbl.columnRef[:T](idx)
 
 proc `[]`*(tbl: ArrowTable, idx: int): ChunkedArray[Untyped] =
   ## Returns the data of the `idx`-th column.
-  let handle = garrow_table_get_column_data(tbl.handle, idx.gint)
-  result = newChunkedArray[Untyped](handle)
+  result = tbl.columnRef[:Untyped](idx)
 
 proc `[]`*(tbl: ArrowTable, idx: int, T: typedesc): ChunkedArray[T] =
   ## Returns the data of the `idx`-th column typed as `ChunkedArray[T]`.
@@ -375,8 +425,7 @@ proc `[]`*(tbl: ArrowTable, key: string): ChunkedArray[Untyped] =
   ## Raises `KeyError` if the column does not exist.
   let schema = tbl.schema
   let idx = schema.getFieldIndex(key)
-  let handle = garrow_table_get_column_data(tbl.handle, idx.gint)
-  result = newChunkedArray[Untyped](handle)
+  result = tbl.columnRef[:Untyped](idx)
 
 proc `[]`*(tbl: ArrowTable, key: string, T: typedesc): ChunkedArray[T] =
   ## Returns the data of the named column typed as `ChunkedArray[T]`.
@@ -403,9 +452,7 @@ proc isNull*(tbl: ArrowTable, rowIdx: int, colIdx: int): bool =
   if colIdx < 0 or colIdx >= tbl.nColumns:
     raise newException(IndexDefect, "Column index out of bounds: " & $colIdx)
 
-  let handle = garrow_table_get_column_data(tbl.handle, colIdx.gint)
-  let colArray = newChunkedArray[Untyped](handle)
-  result = colArray.isNull(rowIdx)
+  result = tbl.columnRef[:Untyped](colIdx).isNull(rowIdx)
 
 proc isNull*(tbl: ArrowTable, rowIdx: int, colName: string): bool =
   ## Returns `true` if the value at the given row and named column is null.
@@ -427,7 +474,7 @@ proc tryGet*[T](tbl: ArrowTable, rowIdx: int, colIdx: int): Option[T] =
   if rowIdx < 0 or rowIdx >= tbl.nRows or colIdx < 0 or colIdx >= tbl.nColumns:
     return none(T)
 
-  let colData = tbl.getColumnData[T](colIdx)
+  let colData = getColumnData[T](tbl, colIdx)
   if colData.isNull(rowIdx):
     return none(T)
 
@@ -440,12 +487,11 @@ proc tryGet*[T](tbl: ArrowTable, rowIdx: int, colName: string): Option[T] =
   if rowIdx < 0 or rowIdx >= tbl.nRows:
     return none(T)
 
-  let schema = tbl.schema
-  let colIdx = schema.getFieldIndex(colName)
-  if colIdx < 0:
+  let colIdx = garrow_schema_get_field_index(tbl.schema.toPtr, colName.cstring).int
+  if colIdx < 0: # missing column; getFieldIndex would raise KeyError
     return none(T)
 
-  result = tbl.tryGet[T](rowIdx, colIdx)
+  result = tryGet[T](tbl, rowIdx, colIdx)
 
 type TableRow* = object ## Represents a single row in an `ArrowTable` for iteration.
   table*: ArrowTable

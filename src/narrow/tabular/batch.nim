@@ -303,7 +303,7 @@ proc tryGet*[T](rb: RecordBatch, rowIdx: int, colIdx: int): Option[T] =
   if rowIdx < 0 or rowIdx >= rb.nRows or colIdx < 0 or colIdx >= rb.nColumns:
     return none(T)
 
-  let colData = rb.getColumnData[T](colIdx)
+  let colData = getColumnData[T](rb, colIdx)
   if colData.isNull(rowIdx):
     return none(T)
 
@@ -313,12 +313,11 @@ proc tryGet*[T](rb: RecordBatch, rowIdx: int, colName: string): Option[T] =
   if rowIdx < 0 or rowIdx >= rb.nRows:
     return none(T)
 
-  let schema = rb.schema
-  let colIdx = schema.getFieldIndex(colName)
-  if colIdx < 0:
+  let colIdx = garrow_schema_get_field_index(rb.schema.toPtr, colName.cstring).int
+  if colIdx < 0: # missing column; getFieldIndex would raise KeyError
     return none(T)
 
-  result = rb.tryGet[T](rowIdx, colIdx)
+  result = tryGet[T](rb, rowIdx, colIdx)
 
 type RecordBatchRow* = object ## Represents a single row in a RecordBatch for iteration
   batch*: RecordBatch

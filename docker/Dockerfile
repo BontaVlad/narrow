@@ -19,7 +19,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates curl git gnupg lsb-release xz-utils unzip \
-      gcc g++ clang pkg-config \
+      gcc g++ clang libclang-rt-18-dev llvm-18 pkg-config \
  && rm -rf /var/lib/apt/lists/*
 
 # Apache Arrow's APT repository. The pin makes apt install exactly

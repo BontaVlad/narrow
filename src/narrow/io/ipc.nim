@@ -215,9 +215,10 @@ proc newIpcFileReader*(stream: SeekableInputStream): IpcFileReader =
   result.handle = handle
   result.stream = stream # Store stream to keep it alive
 
-proc newIpcFileReader*(fs: FileSystem, path: string): IpcFileReader =
-  ## Create a file IPC reader from a filesystem path
-  let stream = fs.openInputFile(path)
+proc newIpcFileReader*(fs: FileSystem, path: string, memoryMap = true): IpcFileReader =
+  ## Create a file IPC reader from a filesystem path. Local files are
+  ## memory-mapped unless `memoryMap` is false; see `openReadable`.
+  let stream = fs.openReadable(path, memoryMap)
   result = newIpcFileReader(stream)
 
 proc schema*(reader: IpcFileReader): Schema =

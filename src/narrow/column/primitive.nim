@@ -189,8 +189,9 @@ proc append*[T](builder: ArrayBuilder[T], val: sink T) =
       cast[ptr GArrowDoubleArrayBuilder](builder.handle), val
     )
   elif T is string:
-    verify garrow_string_array_builder_append_value(
-      cast[ptr GArrowStringArrayBuilder](builder.handle), val.cstring
+    # Pass the length: `append_value` runs strlen and stops at an embedded NUL.
+    verify garrow_string_array_builder_append_string_len(
+      cast[ptr GArrowStringArrayBuilder](builder.handle), val.cstring, val.len.gint32
     )
   elif T is seq[byte]:
     let gb = g_bytes_new(
@@ -264,185 +265,236 @@ proc append*[T](builder: ArrayBuilder[T], val: sink Option[T]) =
   else:
     builder.appendNull()
 
-proc appendValues*[T](builder: ArrayBuilder[T], values: openArray[T]) =
-  ## Append multiple values at once. More efficient than repeated `append` calls.
-  if len(values) == 0:
-    return
+# ----------------------------------------------------------------------------
+# Raw access helpers (zero-copy reads of an array's buffers)
+# ----------------------------------------------------------------------------
 
-  when T is int32:
-    verify garrow_int32_array_builder_append_values(
-      cast[ptr GArrowInt32ArrayBuilder](builder.handle),
-      cast[ptr gint32](values[0].addr),
-      values.len.gint64,
-      nil,
-      0,
+proc rawValues*[T: ArrowNumeric](arr: Array[T]): ptr UncheckedArray[T] =
+  ## Zero-copy pointer to the array's values, with the array offset already
+  ## applied. The pointer is valid only while `arr` (or another reference to
+  ## the same array) is alive. Null slots hold unspecified values: check
+  ## `isValid` or `nullBitmap` before trusting them. May be nil when the
+  ## array is empty.
+  var length: gint64
+  template get(fn: untyped, A: typedesc): untyped =
+    cast[ptr UncheckedArray[T]](fn(cast[ptr A](arr.handle), addr length))
+
+  when T is int8:
+    get(garrow_int8_array_get_values, GArrowInt8Array)
+  elif T is uint8:
+    get(garrow_uint8_array_get_values, GArrowUInt8Array)
+  elif T is int16:
+    get(garrow_int16_array_get_values, GArrowInt16Array)
+  elif T is uint16:
+    get(garrow_uint16_array_get_values, GArrowUInt16Array)
+  elif T is int32:
+    get(garrow_int32_array_get_values, GArrowInt32Array)
+  elif T is uint32:
+    get(garrow_uint32_array_get_values, GArrowUInt32Array)
+  elif T is int64 or T is int:
+    get(garrow_int64_array_get_values, GArrowInt64Array)
+  elif T is uint64:
+    get(garrow_uint64_array_get_values, GArrowUInt64Array)
+  elif T is float32:
+    get(garrow_float_array_get_values, GArrowFloatArray)
+  elif T is float64:
+    get(garrow_double_array_get_values, GArrowDoubleArray)
+
+template toOpenArray*(arr: Array): untyped =
+  ## Zero-copy `openArray` view over a numeric array's values. Same lifetime
+  ## and null rules as `rawValues`. `arr` is evaluated more than once, so
+  ## pass a variable, not a call.
+  toOpenArray(rawValues(arr), 0, garrow_array_get_length(arr.toPtr).int - 1)
+
+func bitAt(bits: ptr UncheckedArray[uint8], i: int): bool {.inline.} =
+  ((bits[i shr 3] shr (i and 7)) and 1) != 0
+
+proc bufferBytes(handle: ptr GArrowBuffer): ptr UncheckedArray[uint8] =
+  ## Data pointer of a buffer returned with transfer full; drops the wrapper.
+  ## The bytes stay valid while the array that owns the buffer lives.
+  if handle.isNil:
+    return nil
+  let gbytes = garrow_buffer_get_data(handle)
+  var size: gsize
+  result = cast[ptr UncheckedArray[uint8]](g_bytes_get_data(gbytes, addr size))
+  g_bytes_unref(gbytes)
+  g_object_unref(handle)
+
+proc validityOf(arr: Array): seq[gboolean] =
+  ## One gboolean per slot (1 = valid), read from the validity bitmap.
+  ## Returns an empty seq when the array has no nulls.
+  let n = garrow_array_get_length(arr.toPtr).int
+  if n == 0 or garrow_array_get_n_nulls(arr.toPtr) == 0:
+    return
+  result = newSeq[gboolean](n) # all null until a bit says otherwise
+  let bits = bufferBytes(garrow_array_get_null_bitmap(arr.toPtr))
+  if bits.isNil:
+    return
+  let base = garrow_array_get_offset(arr.toPtr).int
+  for i in 0 ..< n:
+    if bitAt(bits, base + i):
+      result[i] = 1
+
+proc toIsValids(nullMask: openArray[bool]): seq[gboolean] =
+  result = newSeq[gboolean](nullMask.len)
+  for i, isNull in nullMask:
+    if not isNull:
+      result[i] = 1
+
+type StringSlots = object
+  ## Zero-copy view of a string array's offsets and character data.
+  offsets: ptr UncheckedArray[int32]
+  data: ptr UncheckedArray[char]
+  base: int
+
+proc stringSlots(arr: Array[string]): StringSlots =
+  let bin = cast[ptr GArrowBinaryArray](arr.toPtr)
+  result.offsets =
+    cast[ptr UncheckedArray[int32]](bufferBytes(garrow_binary_array_get_offsets_buffer(bin)))
+  result.data =
+    cast[ptr UncheckedArray[char]](bufferBytes(garrow_binary_array_get_data_buffer(bin)))
+  result.base = garrow_array_get_offset(arr.toPtr).int
+
+proc slot(s: StringSlots, i: int): string {.inline.} =
+  let a = s.offsets[s.base + i]
+  let b = s.offsets[s.base + i + 1]
+  result = newString(b - a)
+  if b > a:
+    copyMem(result[0].addr, s.data[a].addr, b - a)
+
+# ----------------------------------------------------------------------------
+# Bulk appends
+# ----------------------------------------------------------------------------
+
+proc appendRaw[T: ArrowNumeric](
+    builder: ArrayBuilder[T], data: pointer, n: int, isValids: ptr gboolean
+) =
+  ## Bulk-appends `n` values from `data`. `isValids` is nil (all valid) or
+  ## points at `n` gbooleans.
+  let nValids = if isValids.isNil: 0'i64 else: n.gint64
+  template bulk(fn: untyped, B, V: typedesc) =
+    verify fn(cast[ptr B](builder.handle), cast[V](data), n.gint64, isValids, nValids)
+
+  when T is int8:
+    bulk(garrow_int8_array_builder_append_values, GArrowInt8ArrayBuilder, cstring)
+  elif T is uint8:
+    bulk(garrow_uint8_array_builder_append_values, GArrowUInt8ArrayBuilder, ptr guint8)
+  elif T is int16:
+    bulk(garrow_int16_array_builder_append_values, GArrowInt16ArrayBuilder, ptr gint16)
+  elif T is uint16:
+    bulk(
+      garrow_uint16_array_builder_append_values, GArrowUInt16ArrayBuilder, ptr guint16
+    )
+  elif T is int32:
+    bulk(garrow_int32_array_builder_append_values, GArrowInt32ArrayBuilder, ptr gint32)
+  elif T is uint32:
+    bulk(
+      garrow_uint32_array_builder_append_values, GArrowUInt32ArrayBuilder, ptr guint32
     )
   elif T is int64 or T is int:
-    verify garrow_int64_array_builder_append_values(
-      cast[ptr GArrowInt64ArrayBuilder](builder.handle),
-      cast[ptr gint64](values[0].addr),
-      values.len.gint64,
-      nil,
-      0,
+    bulk(garrow_int64_array_builder_append_values, GArrowInt64ArrayBuilder, ptr gint64)
+  elif T is uint64:
+    bulk(
+      garrow_uint64_array_builder_append_values, GArrowUInt64ArrayBuilder, ptr guint64
     )
   elif T is float32:
-    verify garrow_float_array_builder_append_values(
-      cast[ptr GArrowFloatArrayBuilder](builder.handle),
-      cast[ptr gfloat](values[0].addr),
-      values.len.gint64,
-      nil,
-      0,
-    )
+    bulk(garrow_float_array_builder_append_values, GArrowFloatArrayBuilder, ptr gfloat)
   elif T is float64:
-    verify garrow_double_array_builder_append_values(
-      cast[ptr GArrowDoubleArrayBuilder](builder.handle),
-      cast[ptr gdouble](values[0].addr),
-      values.len.gint64,
-      nil,
-      0,
-    )
-  elif T is bool:
-    var bools = newSeq[gboolean](values.len)
-    for i, v in values:
-      bools[i] = if v: 1.gboolean else: 0.gboolean
-    verify garrow_boolean_array_builder_append_values(
-      cast[ptr GArrowBooleanArrayBuilder](builder.handle),
-      bools[0].addr,
-      values.len.gint64,
-      nil,
-      0,
-    )
-  elif T is string:
+    bulk(garrow_double_array_builder_append_values, GArrowDoubleArrayBuilder, ptr gdouble)
+
+proc appendBools(
+    builder: ArrayBuilder[bool], values: openArray[bool], isValids: ptr gboolean
+) =
+  var bools = newSeq[gboolean](values.len)
+  for i, v in values:
+    if v:
+      bools[i] = 1
+  verify garrow_boolean_array_builder_append_values(
+    cast[ptr GArrowBooleanArrayBuilder](builder.handle),
+    bools[0].addr,
+    values.len.gint64,
+    isValids,
+    (if isValids.isNil: 0'i64 else: values.len.gint64),
+  )
+
+proc c_memchr(s: pointer, c: cint, n: csize_t): pointer {.
+  importc: "memchr", header: "<string.h>", noSideEffect
+.}
+
+proc appendStrings(
+    builder: ArrayBuilder[string], values: openArray[string], isValids: ptr gboolean
+) =
+  # `append_strings` takes NUL-terminated strings. Use it unless a value has
+  # an embedded NUL, which it would cut short.
+  var hasNul = false
+  for v in values:
+    if v.len > 0 and not c_memchr(v[0].addr, 0, v.len.csize_t).isNil:
+      hasNul = true
+      break
+  if not hasNul:
     var cstrs = newSeq[cstring](values.len)
-    for i, v in values:
-      cstrs[i] = v.cstring
+    for i in 0 ..< values.len: # `for i, v` would copy each string
+      cstrs[i] = values[i].cstring
     verify garrow_string_array_builder_append_strings(
       cast[ptr GArrowStringArrayBuilder](builder.handle),
       cstrs[0].addr,
       values.len.gint64,
-      nil,
-      0,
+      isValids,
+      (if isValids.isNil: 0'i64 else: values.len.gint64),
     )
+  else:
+    let valid = cast[ptr UncheckedArray[gboolean]](isValids)
+    for i in 0 ..< values.len:
+      if not valid.isNil and valid[i] == 0:
+        builder.appendNull()
+      else:
+        builder.append(values[i])
+
+proc appendValues*[T](builder: ArrayBuilder[T], values: openArray[T]) =
+  ## Append multiple values at once. Much faster than repeated `append` calls
+  ## for numeric, bool and string builders.
+  if len(values) == 0:
+    return
+  when T is ArrowNumeric:
+    builder.appendRaw(values[0].addr, values.len, nil)
+  elif T is bool:
+    builder.appendBools(values, nil)
+  elif T is string:
+    builder.appendStrings(values, nil)
   else:
     for val in values:
       builder.append(val)
 
 proc appendValues*[T](builder: ArrayBuilder[T], values: Array[T]) =
-  if len(values) == 0:
+  ## Append every slot of `values`, keeping its nulls.
+  let n = garrow_array_get_length(values.handle).int
+  if n == 0:
     return
-
-  when T is int32:
-    var length: gint64
-    let data = garrow_int32_array_get_values(
-      cast[ptr GArrowInt32Array](values.handle), addr length
-    )
-    verify garrow_int32_array_builder_append_values(
-      cast[ptr GArrowInt32ArrayBuilder](builder.handle), data, values.len.gint64, nil, 0
-    )
-  elif T is int64 or T is int:
-    var length: gint64
-    let data = garrow_int64_array_get_values(
-      cast[ptr GArrowInt64Array](values.handle), addr length
-    )
-    verify garrow_int64_array_builder_append_values(
-      cast[ptr GArrowInt64ArrayBuilder](builder.handle), data, values.len.gint64, nil, 0
-    )
-  elif T is uint32:
-    var length: gint64
-    let data = garrow_uint32_array_get_values(
-      cast[ptr GArrowUInt32Array](values.handle), addr length
-    )
-    verify garrow_uint32_array_builder_append_values(
-      cast[ptr GArrowUInt32ArrayBuilder](builder.handle),
-      data,
-      values.len.gint64,
-      nil,
-      0,
-    )
-  elif T is uint64:
-    var length: gint64
-    let data = garrow_uint64_array_get_values(
-      cast[ptr GArrowUInt64Array](values.handle), addr length
-    )
-    verify garrow_uint64_array_builder_append_values(
-      cast[ptr GArrowUInt64ArrayBuilder](builder.handle),
-      data,
-      values.len.gint64,
-      nil,
-      0,
-    )
-  elif T is int16:
-    var length: gint64
-    let data = garrow_int16_array_get_values(
-      cast[ptr GArrowInt16Array](values.handle), addr length
-    )
-    verify garrow_int16_array_builder_append_values(
-      cast[ptr GArrowInt16ArrayBuilder](builder.handle), data, values.len.gint64, nil, 0
-    )
-  elif T is uint16:
-    var length: gint64
-    let data = garrow_uint16_array_get_values(
-      cast[ptr GArrowUInt16Array](values.handle), addr length
-    )
-    verify garrow_uint16_array_builder_append_values(
-      cast[ptr GArrowUInt16ArrayBuilder](builder.handle),
-      data,
-      values.len.gint64,
-      nil,
-      0,
-    )
-  elif T is int8:
-    var length: gint64
-    let data = garrow_int8_array_get_values(
-      cast[ptr GArrowInt8Array](values.handle), addr length
-    )
-    verify garrow_int8_array_builder_append_values(
-      cast[ptr GArrowInt8ArrayBuilder](builder.handle), data, values.len.gint64, nil, 0
-    )
-  elif T is uint8:
-    var length: gint64
-    let data = garrow_uint8_array_get_values(
-      cast[ptr GArrowUInt8Array](values.handle), addr length
-    )
-    verify garrow_uint8_array_builder_append_values(
-      cast[ptr GArrowUInt8ArrayBuilder](builder.handle), data, values.len.gint64, nil, 0
-    )
-  elif T is float32:
-    var length: gint64
-    let data = garrow_float_array_get_values(
-      cast[ptr GArrowFloatArray](values.handle), addr length
-    )
-    verify garrow_float_array_builder_append_values(
-      cast[ptr GArrowFloatArrayBuilder](builder.handle), data, values.len.gint64, nil, 0
-    )
-  elif T is float64:
-    var length: gint64
-    let data = garrow_double_array_get_values(
-      cast[ptr GArrowDoubleArray](values.handle), addr length
-    )
-    verify garrow_double_array_builder_append_values(
-      cast[ptr GArrowDoubleArrayBuilder](builder.handle),
-      data,
-      values.len.gint64,
-      nil,
-      0,
-    )
+  let valid = validityOf(values)
+  let validPtr: ptr gboolean = if valid.len > 0: valid[0].addr else: nil
+  when T is ArrowNumeric:
+    builder.appendRaw(values.rawValues, n, validPtr)
   elif T is bool:
     var length: gint64
     let data = garrow_boolean_array_get_values(
       cast[ptr GArrowBooleanArray](values.handle), addr length
     )
-    verify garrow_boolean_array_builder_append_values(
-      cast[ptr GArrowBooleanArrayBuilder](builder.handle),
-      data,
-      values.len.gint64,
-      nil,
-      0,
-    )
-    g_free(data)
+    try:
+      verify garrow_boolean_array_builder_append_values(
+        cast[ptr GArrowBooleanArrayBuilder](builder.handle),
+        data,
+        n.gint64,
+        validPtr,
+        (if validPtr.isNil: 0'i64 else: n.gint64),
+      )
+    finally:
+      g_free(data)
   else:
-    for val in values:
-      builder.append(val)
+    for i in 0 ..< n:
+      if valid.len > 0 and valid[i] == 0:
+        builder.appendNull()
+      else:
+        builder.append(values[i])
 
 proc finish*[T](builder: ArrayBuilder[T]): Array[T] =
   ## Build and return the finished `Array`. The builder is reset.
@@ -462,12 +514,27 @@ proc newArray*[T](values: sink seq[T]): Array[T] =
 
 proc newArray*[T](values: sink seq[T], mask: openArray[bool]): Array[T] =
   ## Create an array with a validity mask. `true` in the mask marks a null.
+  ## `mask` must be as long as `values`.
+  if mask.len != values.len:
+    raise newException(
+      ValueError, fmt"mask has {mask.len} entries but there are {values.len} values"
+    )
   let builder = newArrayBuilder[T]()
-  for i in 0 ..< values.len:
-    if mask[i]:
-      builder.appendNull()
+  if values.len > 0:
+    when T is ArrowNumeric or T is bool or T is string:
+      let valid = toIsValids(mask)
+      when T is ArrowNumeric:
+        builder.appendRaw(values[0].addr, values.len, valid[0].addr)
+      elif T is bool:
+        builder.appendBools(values, valid[0].addr)
+      else:
+        builder.appendStrings(values, valid[0].addr)
     else:
-      builder.append(values[i])
+      for i in 0 ..< values.len:
+        if mask[i]:
+          builder.appendNull()
+        else:
+          builder.append(values[i])
   result = builder.finish()
 
 proc newArray*[T](gptr: pointer): Array[T] =
@@ -528,12 +595,11 @@ proc len*(ar: Array): int =
 
 proc `[]`*[T](arr: Array[T], i: int): T =
   ## Returns the element at index `i`. Raises `IndexDefect` on out-of-bounds.
-  if len(arr) == 0:
-    raise newException(IndexDefect, "Empty array")
-  if i < 0:
-    raise newException(IndexDefect, "Negative indexes are not supported")
-  if i > len(arr):
-    raise newException(IndexDefect, fmt"index {i} not in 0 .. {len(arr)}")
+  ## For loops over many elements, `items`, `toOpenArray` and `toSeq` are
+  ## much faster than calling `[]` repeatedly.
+  let n = len(arr)
+  if i < 0 or i >= n:
+    raise newException(IndexDefect, fmt"index {i} not in 0 ..< {n}")
 
   when T is bool:
     let val =
@@ -560,9 +626,17 @@ proc `[]`*[T](arr: Array[T], i: int): T =
   elif T is float64:
     return garrow_double_array_get_value(cast[ptr GArrowDoubleArray](arr.handle), i)
   elif T is string:
-    let cstr =
-      garrow_string_array_get_string(cast[ptr GArrowStringArray](arr.handle), i)
-    return $newGString(cstr, owned = true)
+    # get_value wraps the bytes without copying; this copies them once. It
+    # also keeps embedded NULs, which get_string would cut off.
+    let gb =
+      garrow_binary_array_get_value(cast[ptr GArrowBinaryArray](arr.handle), i.gint64)
+    var size: gsize
+    let data = g_bytes_get_data(gb, addr size)
+    result = newString(int(size))
+    if size > 0:
+      copyMem(addr result[0], data, int(size))
+    g_bytes_unref(gb)
+    return result
   elif T is seq[byte]:
     let gb =
       garrow_binary_array_get_value(cast[ptr GArrowBinaryArray](arr.handle), i.gint64)
@@ -583,32 +657,52 @@ proc `[]`*[T](arr: Array[T], slice: HSlice[int, int]): Array[T] =
     raise newException(IndexDefect, "Negative indexes are not supported")
   if slice.a > slice.b:
     raise newException(IndexDefect, fmt"Start: {slice.a} is greather than {slice.b}")
-  if slice.b > len(arr):
-    raise newException(IndexDefect, fmt"index {slice.b} not in 0 .. {len(arr)}")
+  if slice.b >= len(arr):
+    raise newException(IndexDefect, fmt"index {slice.b} not in 0 ..< {len(arr)}")
 
   let offset = slice.a
   let length = slice.b - slice.a + 1
   result.handle = garrow_array_slice(arr.handle, offset.gint64, length.gint64)
 
 iterator items*[T](arr: Array[T]): T =
-  ## Iterates over all elements of the array.
-  for i in 0 ..< arr.len:
-    yield arr[i]
+  ## Iterates over all elements of the array. Numeric, bool and string arrays
+  ## are read straight from their buffers; null slots yield whatever value
+  ## the buffer holds there.
+  let n = arr.len
+  if n > 0:
+    when T is ArrowNumeric:
+      let p = arr.rawValues
+      for i in 0 ..< n:
+        yield p[i]
+    elif T is bool:
+      let bits = bufferBytes(
+        garrow_primitive_array_get_data_buffer(cast[ptr GArrowPrimitiveArray](arr.handle))
+      )
+      let base = garrow_array_get_offset(arr.handle).int
+      for i in 0 ..< n:
+        yield bitAt(bits, base + i)
+    elif T is string:
+      let s = stringSlots(arr)
+      for i in 0 ..< n:
+        yield s.slot(i)
+    else:
+      for i in 0 ..< n:
+        yield arr[i]
 
 proc isNull*(arr: Array, i: int): bool =
   ## Returns whether the `i`-th value is null.
   if i < 0:
     raise newException(IndexDefect, "Negative indexes are not supported")
-  if i > len(arr):
-    raise newException(IndexDefect, fmt"index {i} not in 0 .. {len(arr)}")
+  if i >= len(arr):
+    raise newException(IndexDefect, fmt"index {i} not in 0 ..< {len(arr)}")
   return garrow_array_is_null(arr.handle, i) != 0
 
 proc isValid*(arr: Array, i: int): bool =
   ## Returns whether the `i`-th value is valid (not null).
   if i < 0:
     raise newException(IndexDefect, "Negative indexes are not supported")
-  if i > len(arr):
-    raise newException(IndexDefect, fmt"index {i} not in 0 .. {len(arr)}")
+  if i >= len(arr):
+    raise newException(IndexDefect, fmt"index {i} not in 0 ..< {len(arr)}")
   return garrow_array_is_valid(arr.handle, i) != 0
 
 proc nNulls*(arr: Array): int64 =
@@ -624,76 +718,18 @@ proc tryGet*[T](arr: Array[T], i: int): Option[T] =
   return some(arr[i])
 
 proc toSeq*[T](arr: Array[T]): seq[T] =
-  result = newSeq[T](arr.len)
-  if arr.len == 0:
+  ## Copies the array into a new seq.
+  let n = arr.len
+  result = newSeq[T](n)
+  if n == 0:
     return
-
-  when T is bool:
-    var length: gint64
-    let data = garrow_boolean_array_get_values(
-      cast[ptr GArrowBooleanArray](arr.handle), addr length
-    )
-    let bools = cast[ptr UncheckedArray[gboolean]](data)
-    for i in 0 ..< arr.len:
-      result[i] = bools[i] != 0
-    g_free(data)
-  elif T is int32:
-    var length: gint64
-    let data =
-      garrow_int32_array_get_values(cast[ptr GArrowInt32Array](arr.handle), addr length)
-    copyMem(addr result[0], data, arr.len * sizeof(int32))
-  elif T is int64 or T is int:
-    var length: gint64
-    let data =
-      garrow_int64_array_get_values(cast[ptr GArrowInt64Array](arr.handle), addr length)
-    copyMem(addr result[0], data, arr.len * sizeof(int64))
-  elif T is uint32:
-    var length: gint64
-    let data = garrow_uint32_array_get_values(
-      cast[ptr GArrowUInt32Array](arr.handle), addr length
-    )
-    copyMem(addr result[0], data, arr.len * sizeof(uint32))
-  elif T is uint64:
-    var length: gint64
-    let data = garrow_uint64_array_get_values(
-      cast[ptr GArrowUInt64Array](arr.handle), addr length
-    )
-    copyMem(addr result[0], data, arr.len * sizeof(uint64))
-  elif T is int16:
-    var length: gint64
-    let data =
-      garrow_int16_array_get_values(cast[ptr GArrowInt16Array](arr.handle), addr length)
-    copyMem(addr result[0], data, arr.len * sizeof(int16))
-  elif T is uint16:
-    var length: gint64
-    let data = garrow_uint16_array_get_values(
-      cast[ptr GArrowUInt16Array](arr.handle), addr length
-    )
-    copyMem(addr result[0], data, arr.len * sizeof(uint16))
-  elif T is int8:
-    var length: gint64
-    let data =
-      garrow_int8_array_get_values(cast[ptr GArrowInt8Array](arr.handle), addr length)
-    copyMem(addr result[0], data, arr.len * sizeof(int8))
-  elif T is uint8:
-    var length: gint64
-    let data =
-      garrow_uint8_array_get_values(cast[ptr GArrowUInt8Array](arr.handle), addr length)
-    copyMem(addr result[0], data, arr.len * sizeof(uint8))
-  elif T is float32:
-    var length: gint64
-    let data =
-      garrow_float_array_get_values(cast[ptr GArrowFloatArray](arr.handle), addr length)
-    copyMem(addr result[0], data, arr.len * sizeof(float32))
-  elif T is float64:
-    var length: gint64
-    let data = garrow_double_array_get_values(
-      cast[ptr GArrowDoubleArray](arr.handle), addr length
-    )
-    copyMem(addr result[0], data, arr.len * sizeof(float64))
+  when T is ArrowNumeric:
+    copyMem(addr result[0], arr.rawValues, n * sizeof(T))
   else:
-    for i in 0 ..< arr.len:
-      result[i] = arr[i]
+    var i = 0
+    for v in arr:
+      result[i] = v
+      inc i
 
 proc `@`*[T](arr: Array[T]): seq[T] =
   arr.toSeq
@@ -829,41 +865,82 @@ iterator chunks*[T](chunkedArray: ChunkedArray[T]): Array[T] =
     for i in 0.uint ..< nChunks:
       yield chunkedArray.getChunk(i)
 
-proc `[]`*[T](chunkedArray: ChunkedArray[T], i: int): T =
-  if i < 0 or i >= chunkedArray.len:
-    raise newException(IndexDefect, "Index out of bounds")
+# Random access into a chunked array needs the chunk that holds row `i`.
+# Finding it by walking the chunks costs one GObject wrapper per chunk on
+# every call, so the chunk handles and their start rows are computed once and
+# attached to the GArrowChunkedArray as qdata. Every Nim wrapper of the same
+# handle (copies, `toTyped`) shares the index, and GLib frees it with the
+# object. The index lives in GLib memory and is freed with plain C calls, so
+# it is safe whichever thread drops the last reference.
 
-  var currentIndex = i
-  let nChunks = chunkedArray.nChunks()
+type ChunkIndex = object
+  n: int
+  starts: ptr UncheckedArray[int64] ## n + 1 entries; starts[n] is the length
+  chunks: ptr UncheckedArray[ptr GArrowArray] ## owned references
 
-  for chunkIdx in 0.uint ..< nChunks:
-    let chunk = chunkedArray.getChunk(chunkIdx)
-    let chunkLen = chunk.len
+let chunkIndexQuark = g_quark_from_static_string("narrow-chunk-index")
 
-    if currentIndex < chunkLen:
-      return chunk[currentIndex]
+proc freeChunkIndex(p: gpointer) {.cdecl, gcsafe, raises: [].} =
+  let idx = cast[ptr ChunkIndex](p)
+  for k in 0 ..< idx.n:
+    g_object_unref(idx.chunks[k])
+  g_free(idx.starts)
+  g_free(idx.chunks)
+  g_free(p)
+
+proc chunkIndex(handle: ptr GArrowChunkedArray): ptr ChunkIndex =
+  let obj = cast[ptr GObject](handle)
+  result = cast[ptr ChunkIndex](g_object_get_qdata(obj, chunkIndexQuark))
+  if not result.isNil:
+    return
+  let n = garrow_chunked_array_get_n_chunks(handle).int
+  let idx = cast[ptr ChunkIndex](g_malloc0(sizeof(ChunkIndex).gsize))
+  idx.n = n
+  idx.starts = cast[ptr UncheckedArray[int64]](g_malloc(((n + 1) * 8).gsize))
+  idx.chunks =
+    cast[ptr UncheckedArray[ptr GArrowArray]](g_malloc0((max(n, 1) * sizeof(pointer)).gsize))
+  var total = 0'i64
+  for k in 0 ..< n:
+    let chunk = garrow_chunked_array_get_chunk(handle, k.guint)
+    idx.chunks[k] = chunk
+    idx.starts[k] = total
+    total += garrow_array_get_length(chunk)
+  idx.starts[n] = total
+  # Another thread may have attached an index meanwhile; keep the first one.
+  if g_object_replace_qdata(obj, chunkIndexQuark, nil, idx, freeChunkIndex, nil) != 0:
+    result = idx
+  else:
+    freeChunkIndex(idx)
+    result = cast[ptr ChunkIndex](g_object_get_qdata(obj, chunkIndexQuark))
+
+proc locate(idx: ptr ChunkIndex, i: int): tuple[chunk: ptr GArrowArray, local: int] =
+  ## Chunk holding row `i` (0 <= i < length) and the row inside it.
+  var lo = 0
+  var hi = idx.n - 1
+  while lo < hi: # last chunk whose start is <= i; skips empty chunks
+    let mid = (lo + hi + 1) shr 1
+    if idx.starts[mid] <= i:
+      lo = mid
     else:
-      currentIndex -= chunkLen
+      hi = mid - 1
+  (idx.chunks[lo], i - idx.starts[lo].int)
 
-  raise newException(IndexDefect, "Index out of bounds")
+proc locateChecked(chunkedArray: ChunkedArray, i: int): tuple[chunk: ptr GArrowArray, local: int] =
+  let idx = chunkIndex(chunkedArray.toPtr)
+  if i < 0 or i >= idx.starts[idx.n]:
+    raise newException(IndexDefect, fmt"index {i} not in 0 ..< {idx.starts[idx.n]}")
+  locate(idx, i)
+
+proc `[]`*[T](chunkedArray: ChunkedArray[T], i: int): T =
+  ## Element at row `i`. Finding the chunk is a binary search over an index
+  ## built on first use.
+  let (chunk, local) = chunkedArray.locateChecked(i)
+  let arr = Array[T](handle: cast[ptr GArrowArray](g_object_ref(chunk)))
+  result = arr[local]
 
 proc isNull*(chunkedArray: ChunkedArray, i: int): bool =
-  if i < 0 or i >= chunkedArray.len:
-    raise newException(IndexDefect, "Index out of bounds")
-
-  var currentIndex = i
-  let nChunks = chunkedArray.nChunks()
-
-  for chunkIdx in 0.uint ..< nChunks:
-    let chunk = chunkedArray.getChunk(chunkIdx)
-    let chunkLen = chunk.len
-
-    if currentIndex < chunkLen:
-      return chunk.isNull(currentIndex)
-    else:
-      currentIndex -= chunkLen
-
-  raise newException(IndexDefect, "Index out of bounds")
+  let (chunk, local) = chunkedArray.locateChecked(i)
+  garrow_array_is_null(chunk, local.gint64) != 0
 
 proc isValid*(chunkedArray: ChunkedArray, i: int): bool =
   result = not chunkedArray.isNull(i)
