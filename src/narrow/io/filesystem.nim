@@ -3,6 +3,7 @@
 ## `LocalFileSystem` provides access to the local disk. `SubTreeFileSystem`
 ## sandboxes access to a subdirectory. All filesystems support input/output
 ## streams, file info, and directory listing.
+from std/strutils import startsWith
 import ../core/[ffi, error, utils]
 import ../types/[gtypes, glist]
 
@@ -818,6 +819,26 @@ proc openInputStream*(fs: FileSystem, path: string): InputStream =
 proc openInputFile*(fs: FileSystem, path: string): SeekableInputStream =
   ## Open a file for reading with random access (seeking)
   result.handle = verify garrow_file_system_open_input_file(fs.handle, path.cstring)
+
+proc isLocal*(fs: FileSystem): bool =
+  ## True for the local disk file system (not a SubTreeFileSystem on top of it).
+  $newGString(garrow_file_system_get_type_name(fs.handle), owned = true) == "local"
+
+proc openReadable*(fs: FileSystem, path: string, memoryMap = true): SeekableInputStream =
+  ## Open a file for random access. On the local file system the file is
+  ## memory-mapped by default, so IPC and Feather readers hand out arrays that
+  ## point into the mapped pages instead of copying them into heap buffers
+  ## (compressed files are still decompressed into new buffers).
+  ##
+  ## Arrays read this way keep the mapping alive. Do not truncate or rewrite
+  ## the file while they exist: reading a page that is gone raises SIGBUS.
+  ## Pass `memoryMap = false` to read through ordinary file I/O instead.
+  if memoryMap and fs.isLocal:
+    let local = if path.startsWith("file://"): path["file://".len .. ^1] else: path
+    let handle = verify garrow_memory_mapped_input_stream_new(local.cstring)
+    result.handle = cast[ptr GArrowSeekableInputStream](handle)
+  else:
+    result = fs.openInputFile(path)
 
 proc openOutputStream*(fs: FileSystem, path: string): OutputStream =
   ## Open a file for writing (creates or truncates)

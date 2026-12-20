@@ -92,9 +92,12 @@ proc newFeatherReader*(stream: SeekableInputStream): FeatherReader =
   result.handle = handle
   result.stream = stream
 
-proc newFeatherReader*(fs: FileSystem, path: string): FeatherReader =
-  ## Create a Feather file reader from a filesystem path
-  let stream = fs.openInputFile(path)
+proc newFeatherReader*(
+    fs: FileSystem, path: string, memoryMap = true
+): FeatherReader =
+  ## Create a Feather file reader from a filesystem path. Local files are
+  ## memory-mapped unless `memoryMap` is false; see `openReadable`.
+  let stream = fs.openReadable(path, memoryMap)
   result = newFeatherReader(stream)
 
 # ============================================================================
