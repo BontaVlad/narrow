@@ -169,16 +169,43 @@ proc close*(fw: FileWriter) =
   ## Closes the writer, finalizing the file footer. Must be called.
   verify gparquet_arrow_file_writer_close(fw.toPtr)
 
+# Arrow has two kinds of row group: one filled column by column, and a buffered
+# one for record batches. Opening the wrong kind fails once Arrow closes it
+# empty, so `newRowGroup` only marks the writer and the next write opens the
+# kind it needs. The mark is on the C object, which copies of `FileWriter` share.
+const RowGroupPending = "narrow-row-group-pending"
+
+proc setRowGroupPending(fw: FileWriter, pending: bool) =
+  g_object_set_data(
+    cast[ptr GObject](fw.toPtr), RowGroupPending, cast[pointer](pending.int)
+  )
+
+proc takeRowGroupPending(fw: FileWriter): bool =
+  result = g_object_get_data(cast[ptr GObject](fw.toPtr), RowGroupPending) != nil
+  if result:
+    fw.setRowGroupPending(false)
+
 proc newRowGroup*(fw: FileWriter) =
-  verify gparquet_arrow_file_writer_new_row_group(fw.toPtr)
+  ## Starts a new row group with the next `writeChunkedArray` or
+  ## `writeRecordBatch`. Without a write after it, no group is added.
+  fw.setRowGroupPending(true)
 
 proc newBufferedRowGroup*(fw: FileWriter) =
+  ## Starts a new row group for record batches.
+  fw.setRowGroupPending(false)
   verify gparquet_arrow_file_writer_new_buffered_row_group(fw.toPtr)
 
 proc writeChunkedArray*(fw: FileWriter, chunkedArray: ChunkedArray) =
+  ## Writes the next column of the row group started with `newRowGroup`.
+  if fw.takeRowGroupPending:
+    verify gparquet_arrow_file_writer_new_row_group(fw.toPtr)
   verify gparquet_arrow_file_writer_write_chunked_array(fw.toPtr, chunkedArray.handle)
 
 proc writeRecordBatch*(fw: FileWriter, rb: RecordBatch) =
+  ## Appends a record batch to the current row group. Call `newRowGroup` first
+  ## to put it in a new one.
+  if fw.takeRowGroupPending:
+    verify gparquet_arrow_file_writer_new_buffered_row_group(fw.toPtr)
   verify gparquet_arrow_file_writer_write_record_batch(fw.toPtr, rb.toPtr)
 
 proc schema*(fw: FileWriter): Schema =

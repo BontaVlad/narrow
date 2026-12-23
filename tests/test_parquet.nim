@@ -496,6 +496,31 @@ suite "FileWriter Enhancements":
     let reader = newFileReader(uri)
     check reader.nRows == 6
 
+  test "FileWriter mixes newRowGroup, record batches and columns":
+    let schema = newSchema([newField[int32]("id"), newField[string]("name")])
+    let fixture = newTestFixture("test_mixed_rowgroups")
+    let uri = fixture / "mixed.parquet"
+    let batch = newRecordBatch(schema, newArray(@[1'i32, 2]), newArray(@["a", "b"]))
+
+    let writer = newFileWriter(uri, schema, newWriterProperties())
+    writer.newRowGroup()
+    writer.writeRecordBatch(batch)
+    writer.writeRecordBatch(batch) # same row group
+    writer.newRowGroup()
+    writer.writeChunkedArray(newChunkedArray(@[newArray(@[3'i32])]))
+    writer.writeChunkedArray(newChunkedArray(@[newArray(@["c"])]))
+    writer.newRowGroup()
+    writer.writeRecordBatch(batch)
+    writer.newRowGroup() # nothing follows, so no empty group
+    writer.close()
+
+    let reader = newFileReader(uri)
+    check reader.nRowGroups == 3
+    check reader.readRowGroup(0).nRows == 4
+    check reader.readRowGroup(1).nRows == 1
+    check @(readTable(uri)["id", int32]) == @[1'i32, 2, 1, 2, 3, 1, 2]
+    check @(readTable(uri)["name", string]) == @["a", "b", "a", "b", "c", "a", "b"]
+
   test "FileWriter schema returns writer schema":
     let schema = newSchema([newField[int32]("value")])
 

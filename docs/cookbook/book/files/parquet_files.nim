@@ -176,7 +176,7 @@ nbText: """
 ## Write a file in pieces
 
 For streaming producers, open a `FileWriter` and write each batch into its
-own buffered row group. `close()` is required: it flushes buffered data and
+own row group. Without `newRowGroup`, batches share one group. `close()` is required: it flushes buffered data and
 writes the file footer.
 """
 
@@ -192,7 +192,7 @@ nbCodeInBlock:
   let writer = newFileWriter(dir / "pieces.parquet", schema,
     newWriterProperties())
   for batch in batches:
-    writer.newBufferedRowGroup()
+    writer.newRowGroup()
     writer.writeRecordBatch(batch)
   writer.close()
 
