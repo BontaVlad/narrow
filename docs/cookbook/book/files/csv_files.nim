@@ -192,6 +192,26 @@ nbCodeInBlock:
     writeCsv(second, newWriteOptions(includeHeader = false), stream)
   echo readFile(path)
 
+nbText: """
+## Read and write a compressed file
+
+`writeCsv` and `readCSV` also take a stream. Wrap the file in a compressed
+stream to work with `.csv.gz` directly; the codec comes from the extension.
+"""
+
+nbCodeInBlock:
+  let path = dir / "people.csv.gz"
+  let people = newArrowTable(@[
+    (id: 1'i32, name: "ada"),
+    (id: 2'i32, name: "linus"),
+  ])
+  let fs = newFileSystem(path)
+  with fs.openCompressedOutputStream(path), stream:
+    writeCsv(people, newWriteOptions(), stream)
+  with fs.openCompressedInputStream(path), stream:
+    let back = readCSV(stream)
+    echo @(back["name", string])
+
 nbCode:
   removeDir(dir)
 

@@ -1,7 +1,7 @@
 import std/[os, options, sets, sequtils, strutils]
 import unittest2
 import testfixture
-import ../src/narrow/[core/ffi, core/error, io/filesystem, io/json, tabular/table, io/csv, types/gtypes, column/metadata, column/primitive, tabular/batch]
+import ../src/narrow/[core/ffi, core/error, io/filesystem, io/compressed, io/json, tabular/table, io/csv, types/gtypes, column/metadata, column/primitive, tabular/batch]
 
 suite "Reading CSV":
 
@@ -403,3 +403,48 @@ suite "CSV read options":
     options.setTrueValues([])
     options.setFalseValues([])
     check readCSV(source(fixture), options).keys.toSeq == @["a", "b", "c"]
+
+suite "Reading CSV from a stream":
+  var fixture: TestFixture
+  let table = newArrowTable(@[(id: 1'i32, name: "ada"), (id: 2'i32, name: "li\nnus")])
+
+  setup:
+    fixture = newTestFixture("test_csv_stream")
+
+  teardown:
+    fixture.cleanup()
+
+  test "plain and seekable streams":
+    let path = fixture / "plain.csv"
+    writeCsv(path, table)
+    let fs = newLocalFileSystem()
+    with fs.openInputStream(path), stream:
+      check @(readCSV(stream)["name", string]) == @["ada", "li\nnus"]
+    with fs.openInputFile(path), stream:
+      check readCSV(stream).nRows == 2
+
+  test "gzip round trip":
+    let path = fixture / "data.csv.gz"
+    let fs = newLocalFileSystem()
+    with fs.openCompressedOutputStream(path), stream:
+      writeCsv(table, csv.newWriteOptions(), stream)
+    check readFile(path)[0 .. 1] == "\x1f\x8b"
+    with fs.openCompressedInputStream(path), stream:
+      check @(readCSV(stream)["name", string]) == @["ada", "li\nnus"]
+
+  test "options and schema apply":
+    let path = fixture / "semi.csv"
+    writeFile(path, "id;name\n1;ada\n")
+    var options = newCsvReadOptions(delimiter = some(';'))
+    options.addSchema(newSchema([newField[int32]("id")]))
+    with newLocalFileSystem().openInputStream(path), stream:
+      let got = readCSV(stream, options)
+      check got.nColumns == 1
+      check @(got["id", int32]) == @[1'i32]
+
+  test "empty stream raises":
+    let path = fixture / "empty.csv"
+    writeFile(path, "")
+    with newLocalFileSystem().openInputStream(path), stream:
+      expect(OperationError):
+        discard readCSV(stream)

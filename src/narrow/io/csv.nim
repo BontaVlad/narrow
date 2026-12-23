@@ -341,6 +341,26 @@ proc selectColumns(tbl: ArrowTable, schema: Schema): ArrowTable =
     columns.add(garrow_table_get_column_data(tbl.toPtr, idx.gint))
   result = newArrowTableFromChunkedArrays(newSchema(fields), columns)
 
+proc readCSV*(
+    stream: InputStream | SeekableInputStream,
+    options: CsvReadOptions = newCsvReadOptions(),
+): ArrowTable =
+  ## Reads CSV text from a stream, up to its end, into an `ArrowTable`.
+  ##
+  ## Use it with `openCompressedInputStream` to read a `.csv.gz` file.
+  ##
+  ## With `addSchema`, the table holds only the columns of the schema, in its
+  ## order. Raises `KeyError` if the text does not have one of them.
+  let reader = verify garrow_csv_reader_new(
+    cast[ptr GArrowInputStream](stream.handle), options.handle
+  )
+  defer:
+    g_object_unref(reader)
+  result = newArrowTable(verify garrow_csv_reader_read(reader))
+
+  if options.schema.isSome:
+    result = result.selectColumns(options.schema.get)
+
 proc readCSV*(uri: string, options: CsvReadOptions): ArrowTable =
   ## Reads a CSV file into an `ArrowTable` using the given options.
   ##
@@ -348,14 +368,7 @@ proc readCSV*(uri: string, options: CsvReadOptions): ArrowTable =
   ## order. Raises `KeyError` if the file does not have one of them.
   let (fs, path) = resolveUri(uri)
   with fs.openInputStream(path), stream:
-    let reader = verify garrow_csv_reader_new(stream.handle, options.handle)
-    defer:
-      g_object_unref(reader)
-    let tablePtr = verify garrow_csv_reader_read(reader)
-    result = newArrowTable(tablePtr)
-
-  if options.schema.isSome:
-    result = result.selectColumns(options.schema.get)
+    result = readCSV(stream, options)
 
 proc readCSV*(uri: string): ArrowTable =
   ## Reads a CSV file into an `ArrowTable` with default options.
