@@ -104,14 +104,35 @@ suite "Feather File Format":
     let restored = readFeatherFile(uri)
     check restored == original
 
+  test "default compression is LZ4":
+    let props = newFeatherWriteProperties()
+    check props.compression == GARROW_COMPRESSION_TYPE_LZ4
+
   test "compression getter and setter":
     let props = newFeatherWriteProperties()
 
     props.compression = GARROW_COMPRESSION_TYPE_ZSTD
     check props.compression == GARROW_COMPRESSION_TYPE_ZSTD
 
+    props.compression = GARROW_COMPRESSION_TYPE_LZ4
+    check props.compression == GARROW_COMPRESSION_TYPE_LZ4
+
     props.compression= GARROW_COMPRESSION_TYPE_UNCOMPRESSED
     check props.compression == GARROW_COMPRESSION_TYPE_UNCOMPRESSED
+
+  test "write and read with LZ4 compression":
+    let schema = newSchema([newField[int32]("id"), newField[float64]("value")])
+    let ids = newArray(@[1'i32, 2'i32, 3'i32])
+    let values = newArray(@[1.1'f64, 2.2'f64, 3.3'f64])
+    let original = newArrowTable(schema, ids, values)
+
+    let uri = fixture / "lz4.feather"
+    let props = newFeatherWriteProperties()
+    props.compression = GARROW_COMPRESSION_TYPE_LZ4
+    writeFeatherFile(uri, original, props)
+
+    let restored = readFeatherFile(uri)
+    check restored == original
 
   test "write and read with ZSTD compression":
     let schema = newSchema([newField[int32]("id"), newField[float64]("value")])

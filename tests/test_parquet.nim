@@ -14,6 +14,201 @@ import
     compute/expressions,
   ]
 
+# Minimal Thrift compact-protocol reader for the parquet footer, enough to
+# extract each column chunk's compression codec.
+type ParquetFooterReader = object
+  data: string
+  pos: int
+
+proc readByte(r: var ParquetFooterReader): int =
+  result = ord(r.data[r.pos])
+  inc r.pos
+
+proc readUvarint(r: var ParquetFooterReader): uint64 =
+  var shift = 0
+  while true:
+    let b = r.readByte().uint64
+    result = result or ((b and 0x7f'u64) shl shift)
+    if (b and 0x80'u64) == 0:
+      break
+    shift += 7
+
+proc readZigzag(r: var ParquetFooterReader): int64 =
+  let u = r.readUvarint()
+  cast[int64]((u shr 1) xor (0'u64 - (u and 1'u64)))
+
+proc readString(r: var ParquetFooterReader): string =
+  let n = int(r.readUvarint())
+  result = r.data[r.pos ..< r.pos + n]
+  r.pos += n
+
+proc skipValue(r: var ParquetFooterReader, ctype: int)
+
+proc skipStruct(r: var ParquetFooterReader) =
+  var lastField = 0
+  while true:
+    let header = r.readByte()
+    let ctype = header and 0x0f
+    if ctype == 0:
+      break
+    let delta = (header shr 4) and 0x0f
+    if delta == 0:
+      lastField = int(r.readZigzag())
+    else:
+      lastField += delta
+    r.skipValue(ctype)
+
+proc skipValue(r: var ParquetFooterReader, ctype: int) =
+  case ctype
+  of 0, 1, 2:
+    discard
+  of 3:
+    inc r.pos
+  of 4, 5, 6:
+    discard r.readUvarint()
+  of 7:
+    r.pos += 8
+  of 8:
+    r.pos += int(r.readUvarint())
+  of 9, 10:
+    let header = r.readByte()
+    let elemType = header and 0x0f
+    var n = (header shr 4) and 0x0f
+    if n == 15:
+      n = int(r.readUvarint())
+    for _ in 0 ..< n:
+      r.skipValue(elemType)
+  of 11:
+    let n = int(r.readUvarint())
+    if n > 0:
+      let types = r.readByte()
+      for _ in 0 ..< n:
+        r.skipValue((types shr 4) and 0x0f)
+        r.skipValue(types and 0x0f)
+  of 12:
+    r.skipStruct()
+  else:
+    raise newException(ValueError, "Unknown thrift type: " & $ctype)
+
+proc readStringList(r: var ParquetFooterReader): seq[string] =
+  let header = r.readByte()
+  doAssert (header and 0x0f) == 8
+  var n = (header shr 4) and 0x0f
+  if n == 15:
+    n = int(r.readUvarint())
+  for _ in 0 ..< n:
+    result.add r.readString()
+
+proc readColumnMetaData(
+    r: var ParquetFooterReader
+): tuple[path: seq[string], codec: int] =
+  var lastField = 0
+  while true:
+    let header = r.readByte()
+    let ctype = header and 0x0f
+    if ctype == 0:
+      break
+    let delta = (header shr 4) and 0x0f
+    let fieldId =
+      if delta == 0:
+        int(r.readZigzag())
+      else:
+        lastField + delta
+    lastField = fieldId
+    case fieldId
+    of 3:
+      result.path = r.readStringList()
+    of 4:
+      result.codec = int(r.readZigzag())
+    else:
+      r.skipValue(ctype)
+
+proc readColumnChunk(
+    r: var ParquetFooterReader
+): tuple[path: seq[string], codec: int] =
+  var lastField = 0
+  while true:
+    let header = r.readByte()
+    let ctype = header and 0x0f
+    if ctype == 0:
+      break
+    let delta = (header shr 4) and 0x0f
+    let fieldId =
+      if delta == 0:
+        int(r.readZigzag())
+      else:
+        lastField + delta
+    lastField = fieldId
+    if fieldId == 3:
+      result = r.readColumnMetaData()
+    else:
+      r.skipValue(ctype)
+
+type ParquetColumnCodec = tuple[path: seq[string], codec: int]
+
+proc readColumnList(r: var ParquetFooterReader): seq[ParquetColumnCodec] =
+  let header = r.readByte()
+  doAssert (header and 0x0f) == 12
+  var n = (header shr 4) and 0x0f
+  if n == 15:
+    n = int(r.readUvarint())
+  for _ in 0 ..< n:
+    result.add r.readColumnChunk()
+
+proc readRowGroup(r: var ParquetFooterReader): seq[ParquetColumnCodec] =
+  var lastField = 0
+  while true:
+    let header = r.readByte()
+    let ctype = header and 0x0f
+    if ctype == 0:
+      break
+    let delta = (header shr 4) and 0x0f
+    let fieldId =
+      if delta == 0:
+        int(r.readZigzag())
+      else:
+        lastField + delta
+    lastField = fieldId
+    if fieldId == 1:
+      result = r.readColumnList()
+    else:
+      r.skipValue(ctype)
+
+proc readRowGroupList(r: var ParquetFooterReader): seq[ParquetColumnCodec] =
+  let header = r.readByte()
+  doAssert (header and 0x0f) == 12
+  var n = (header shr 4) and 0x0f
+  if n == 15:
+    n = int(r.readUvarint())
+  for _ in 0 ..< n:
+    result.add r.readRowGroup()
+
+proc readFileMetaData(r: var ParquetFooterReader): seq[ParquetColumnCodec] =
+  var lastField = 0
+  while true:
+    let header = r.readByte()
+    let ctype = header and 0x0f
+    if ctype == 0:
+      break
+    let delta = (header shr 4) and 0x0f
+    let fieldId =
+      if delta == 0:
+        int(r.readZigzag())
+      else:
+        lastField + delta
+    lastField = fieldId
+    if fieldId == 4:
+      result = r.readRowGroupList()
+    else:
+      r.skipValue(ctype)
+
+proc parquetColumnCodecs(uri: string): seq[ParquetColumnCodec] =
+  let data = readFile(uri)
+  let footerLen = int(data[^8]) or (int(data[^7]) shl 8) or
+    (int(data[^6]) shl 16) or (int(data[^5]) shl 24)
+  var r = ParquetFooterReader(data: data, pos: data.len - 8 - footerLen)
+  result = r.readFileMetaData()
+
 suite "Reading parquet":
   test "read parquet file localFileSystem":
     let uri = getCurrentDir() & "/tests/fatboy.parquet"
@@ -301,6 +496,31 @@ suite "FileWriter Enhancements":
     let reader = newFileReader(uri)
     check reader.nRows == 6
 
+  test "FileWriter mixes newRowGroup, record batches and columns":
+    let schema = newSchema([newField[int32]("id"), newField[string]("name")])
+    let fixture = newTestFixture("test_mixed_rowgroups")
+    let uri = fixture / "mixed.parquet"
+    let batch = newRecordBatch(schema, newArray(@[1'i32, 2]), newArray(@["a", "b"]))
+
+    let writer = newFileWriter(uri, schema, newWriterProperties())
+    writer.newRowGroup()
+    writer.writeRecordBatch(batch)
+    writer.writeRecordBatch(batch) # same row group
+    writer.newRowGroup()
+    writer.writeChunkedArray(newChunkedArray(@[newArray(@[3'i32])]))
+    writer.writeChunkedArray(newChunkedArray(@[newArray(@["c"])]))
+    writer.newRowGroup()
+    writer.writeRecordBatch(batch)
+    writer.newRowGroup() # nothing follows, so no empty group
+    writer.close()
+
+    let reader = newFileReader(uri)
+    check reader.nRowGroups == 3
+    check reader.readRowGroup(0).nRows == 4
+    check reader.readRowGroup(1).nRows == 1
+    check @(readTable(uri)["id", int32]) == @[1'i32, 2, 1, 2, 3, 1, 2]
+    check @(readTable(uri)["name", string]) == @["a", "b", "a", "b", "c", "a", "b"]
+
   test "FileWriter schema returns writer schema":
     let schema = newSchema([newField[int32]("value")])
 
@@ -366,6 +586,78 @@ suite "WriterProperties Compression and Dictionary":
     check props.compression("col1") == GARROW_COMPRESSION_TYPE_SNAPPY
     check props.compression("col2") == GARROW_COMPRESSION_TYPE_GZIP
     check props.compression("col3") == GARROW_COMPRESSION_TYPE_ZSTD
+
+  test "WriterProperties empty path sets default compression":
+    var props = newWriterProperties()
+
+    props.setCompression("", GARROW_COMPRESSION_TYPE_ZSTD)
+    check props.compression("") == GARROW_COMPRESSION_TYPE_ZSTD
+
+  test "WriterProperties empty path sets dictionary encoding for all columns":
+    var props = newWriterProperties()
+
+    props.disableDictionary("")
+    check props.isDictionaryEnabled("") == false
+    props.enableDictionary("")
+    check props.isDictionaryEnabled("") == true
+
+suite "WriterProperties Compression Metadata":
+  var fixture: TestFixture
+
+  setup:
+    fixture = newTestFixture("test_parquet_compression")
+
+  teardown:
+    fixture.cleanup()
+
+  test "default compression is recorded for every column":
+    let schema = newSchema(
+      [
+        newField[int32]("col1"),
+        newField[string]("col2"),
+        newField[float64]("col3"),
+      ]
+    )
+    let table = newArrowTable(
+      schema,
+      newArray(@[1'i32, 2'i32]),
+      newArray(@["a", "b"]),
+      newArray(@[1.5'f64, 2.5'f64]),
+    )
+    var props = newWriterProperties()
+    props.setCompression("", GARROW_COMPRESSION_TYPE_GZIP)
+
+    let uri = fixture / "all_gzip.parquet"
+    writeTable(table, uri, wp = props)
+
+    let columns = parquetColumnCodecs(uri)
+    check columns.len == 3
+    for col in columns:
+      check col.codec == 2 # parquet CompressionCodec GZIP
+
+  test "per-column compression overrides default":
+    let schema = newSchema(
+      [newField[int32]("col1"), newField[string]("col2"), newField[float64]("col3")]
+    )
+    let table = newArrowTable(
+      schema,
+      newArray(@[1'i32, 2'i32]),
+      newArray(@["a", "b"]),
+      newArray(@[1.5'f64, 2.5'f64]),
+    )
+    var props = newWriterProperties()
+    props.setCompression("", GARROW_COMPRESSION_TYPE_GZIP)
+    props.setCompression("col1", GARROW_COMPRESSION_TYPE_SNAPPY)
+
+    let uri = fixture / "mixed.parquet"
+    writeTable(table, uri, wp = props)
+
+    let columns = parquetColumnCodecs(uri)
+    check columns.len == 3
+    check columns[0].path == @["col1"]
+    check columns[0].codec == 1 # SNAPPY
+    check columns[1].codec == 2 # GZIP
+    check columns[2].codec == 2 # GZIP
 
 suite "Filtering parquet at reading":
   var fixture: TestFixture

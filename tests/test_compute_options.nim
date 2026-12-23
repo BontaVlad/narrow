@@ -18,6 +18,55 @@ suite "Compute Options - SetLookup":
     check not isNil(opts.handle)
     g_object_unref(datum)
 
+  test "newSetLookupOptions from Array":
+    let opts = newSetLookupOptions(newArray(@[1'i32, 2, 3]))
+    check not isNil(opts.handle)
+    check not isNil(toFunctionOptions(opts).handle)
+
+  test "call is_in on int array":
+    let arr = newArray(@[1'i32, 2, 3, 4])
+    let opts = newSetLookupOptions(newArray(@[2'i32, 4]))
+    let res = call("is_in", newDatum(arr), options = toFunctionOptions(opts))
+    check res.isArray
+    let vals = toTyped[bool](res.toArray)
+    check vals.len == 4
+    check vals[0] == false
+    check vals[1] == true
+    check vals[2] == false
+    check vals[3] == true
+
+  test "call is_in on string array":
+    let arr = newArray(@["a", "b", "c"])
+    let opts = newSetLookupOptions(newArray(@["b", "z"]))
+    let res = call("is_in", newDatum(arr), options = toFunctionOptions(opts))
+    let vals = toTyped[bool](res.toArray)
+    check vals.len == 3
+    check vals[0] == false
+    check vals[1] == true
+    check vals[2] == false
+
+  test "call is_in with empty value set":
+    let arr = newArray(@[1'i32, 2, 3])
+    let opts = newSetLookupOptions(newArray(newSeq[int32]()))
+    let res = call("is_in", newDatum(arr), options = toFunctionOptions(opts))
+    let vals = toTyped[bool](res.toArray)
+    check vals.len == 3
+    for i in 0 ..< vals.len:
+      check vals[i] == false
+      check not vals.isNull(i)
+
+  test "call is_in with null in input":
+    let arr = newArray(@[1'i32, 2, 3, 4], [false, false, true, false])
+    let opts = newSetLookupOptions(newArray(@[2'i32, 4]))
+    let res = call("is_in", newDatum(arr), options = toFunctionOptions(opts))
+    let vals = toTyped[bool](res.toArray)
+    check vals.len == 4
+    check vals[0] == false
+    check vals[1] == true
+    check vals[2] == false
+    check not vals.isNull(2)
+    check vals[3] == true
+
 suite "Compute Options - Variance":
   test "create VarianceOptions":
     let opts = newVarianceOptions()

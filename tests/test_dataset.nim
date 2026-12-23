@@ -300,6 +300,14 @@ suite "Dataset":
     check direct.nRows == viaScanner.nRows
 suite "Partitioning":
 
+  var fixture: TestFixture
+
+  setup:
+    fixture = newTestFixture("test_dataset/partitioning")
+
+  teardown:
+    fixture.cleanup()
+
   test "Default partitioning type name":
     let part = newDefaultPartitioning()
     check part.getTypeName == "directory"
@@ -316,30 +324,53 @@ suite "Partitioning":
     let part = newDirectoryPartitioning(schema, opts)
     check part.getTypeName == "directory"
 
-  # test "Hive partitioning type name":
-  #   let schema = newSchema([newField[uint16]("year")])
-  #   # Known issue: newHivePartitioning segfaults in Arrow GLib 22.0.0 and earlier.
-  #   # on this system (SIGSEGV inside gadataset_hive_partitioning_new).
-  #   # This is an upstream bug, not a narrow wrapper issue.
-  #   var opts = newHivePartitioningOptions()
-  #   let part = newHivePartitioning(schema, opts)
-  #   check part.getTypeName == "hive"
+  test "Hive partitioning type name":
+    let schema = newSchema([newField[uint16]("year")])
+    let part = newHivePartitioning(schema)
+    check part.getTypeName == "hive"
 
-  # test "Hive partitioning with options":
-  #   let schema = newSchema([newField[uint16]("year")])
-  #   var opts = newHivePartitioningOptions()
-  #   opts.segmentEncoding = None
-  #   opts.nullFallback = "NULL"
-  #   let part = newHivePartitioning(schema, opts)
-  #   check part.nullFallback == "NULL"
+  test "Hive partitioning with options":
+    let schema = newSchema([newField[uint16]("year")])
+    var opts = newHivePartitioningOptions()
+    opts.segmentEncoding = None
+    opts.nullFallback = "NULL"
+    let part = newHivePartitioning(schema, opts)
+    check part.nullFallback == "NULL"
 
   test "Hive partitioning options null fallback":
     var opts = newHivePartitioningOptions()
-    # Default is empty string because GObject property starts unset;
-    # C++ default "__HIVE_DEFAULT_PARTITION__" is in the param spec only.
-    check opts.nullFallback == ""
+    check opts.nullFallback == "__HIVE_DEFAULT_PARTITION__"
     opts.nullFallback = "NULL"
     check opts.nullFallback == "NULL"
+    opts.nullFallback = ""
+    check opts.nullFallback == "__HIVE_DEFAULT_PARTITION__"
+
+  test "Hive partitioning write and read back":
+    let schema = newSchema([
+      newField[string]("key"),
+      newField[int32]("value"),
+    ])
+    let keys = newArray(@["a", "a", "b", "b"])
+    let values = newArray(@[1'i32, 2, 3, 4])
+    let table = newArrowTable(schema, keys, values)
+    let partitionDir = fixture / "hive_write"
+    createDir(partitionDir)
+
+    let partSchema = newSchema([newField[string]("key")])
+    let partitioning = newHivePartitioning(partSchema)
+    writeDataset(table, partitionDir, newFileFormat(Parquet), partitioning=partitioning)
+
+    let fs = newLocalFileSystem()
+    check fs.getFileInfo(partitionDir / "key=a").exists
+    check fs.getFileInfo(partitionDir / "key=b").exists
+
+    let readPart = newHivePartitioning(partSchema)
+    let ds = newDataset(partitionDir, Parquet, readPart)
+    let readBack = ds.toTable()
+    check readBack.nRows == 4
+    check readBack.nColumns == 2
+    check readBack["key", string].combine.toSeq == @["a", "a", "b", "b"]
+    check readBack["value", int32].combine.toSeq == @[1'i32, 2, 3, 4]
 
   test "Hive partitioning options segment encoding":
     var opts = newHivePartitioningOptions()

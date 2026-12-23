@@ -1,7 +1,7 @@
-import std/[os, options, sets, sequtils]
+import std/[os, options, sets, sequtils, strutils]
 import unittest2
 import testfixture
-import ../src/narrow/[core/ffi, io/filesystem, tabular/table, io/csv, types/gtypes, column/metadata, column/primitive, tabular/batch]
+import ../src/narrow/[core/ffi, core/error, io/filesystem, io/compressed, io/json, tabular/table, io/csv, types/gtypes, column/metadata, column/primitive, tabular/batch]
 
 suite "Reading CSV":
 
@@ -11,7 +11,7 @@ suite "Reading CSV":
     check table.nRows == 100
 
   test "read csv file with full uri":
-    let uri = "file://" & getCurrentDir() & "/tests/customers-100.csv"
+    let uri = fileUri(getCurrentDir() / "tests/customers-100.csv")
     let table = readCSV(uri)
     check table.nRows == 100
 
@@ -212,3 +212,242 @@ suite "CSV Round-trip":
     
     check table.nRows == restored.nRows
     check table.nColumns == restored.nColumns
+
+suite "Writing CSV - exact output":
+
+  var fixture: TestFixture
+
+  setup:
+    fixture = newTestFixture("test_io/csv_output")
+
+  teardown:
+    fixture.cleanup()
+
+  template written(data: untyped, opt: csv.WriteOptions = newWriteOptions()): string =
+    let path = fixture / "out.csv"
+    writeCsv(path, data, opt)
+    readFile(path)
+
+  proc people(): ArrowTable =
+    newArrowTable(
+      newSchema([newField[int32]("id"), newField[string]("name")]),
+      newArray(@[1'i32, 2, 3], @[false, true, false]),
+      newArray(@["a", "", "x\"y,z"], @[false, false, false]),
+    )
+
+  test "strings are quoted, nulls are not":
+    check written(people()) == "\"id\",\"name\"\n1,\"a\"\n,\"\"\n3,\"x\"\"y,z\"\n"
+
+  test "all write options are used":
+    let opt = newWriteOptions(
+      includeHeader = false, batchSize = 2, delimiter = ';', nullString = "NULL", eol = "\r\n"
+    )
+    check written(people(), opt) == "1;\"a\"\r\nNULL;\"\"\r\n3;\"x\"\"y,z\"\r\n"
+
+  test "quoting styles":
+    let table = newArrowTable(
+      newSchema([newField[int32]("id"), newField[string]("name")]),
+      newArray(@[1'i32]), newArray(@["a"]),
+    )
+    check written(table, newWriteOptions(quoting = cqNone)) == "\"id\",\"name\"\n1,a\n"
+    check written(table, newWriteOptions(quoting = cqAllValid)) ==
+      "\"id\",\"name\"\n\"1\",\"a\"\n"
+    expect(OperationError):
+      discard written(people(), newWriteOptions(quoting = cqNone))
+
+  test "unsigned, small and floating point types keep their values":
+    let table = newArrowTable(
+      newSchema([
+        newField[uint8]("a"), newField[uint16]("b"), newField[int8]("c"),
+        newField[uint64]("d"), newField[float32]("e"), newField[bool]("f")
+      ]),
+      newArray(@[255'u8]), newArray(@[65535'u16]), newArray(@[-128'i8]),
+      newArray(@[high(uint64)]), newArray(@[1.5'f32]), newArray(@[true]),
+    )
+    check written(table, newWriteOptions(includeHeader = false)) ==
+      "255,65535,-128,18446744073709551615,1.5,true\n"
+
+  test "dates and timestamps survive a round trip":
+    let source = fixture / "source.csv"
+    writeFile(source, "day,at\n2024-02-29,2024-02-29 12:34:56\n1969-12-31,1970-01-01 00:00:00\n")
+    let table = readCSV(source)
+    check $table.schema == "day: date32[day]\nat: timestamp[s]"
+    let path = fixture / "copy.csv"
+    writeCsv(path, table)
+    check "2024-02-29,2024-02-29 12:34:56" in readFile(path)
+    check readCSV(path) == table
+
+  test "a type without a text form raises instead of writing blanks":
+    let path = fixture / "nested.jsonl"
+    writeFile(path, "{\"a\": [1, 2]}\n")
+    expect(OperationError):
+      discard written(readJSON(path))
+
+  test "a null in a single column can be kept":
+    let table = newArrowTable(
+      newSchema([newField[int64]("a")]), newArray(@[1'i64, 2, 3], @[false, true, false])
+    )
+    let path = fixture / "single.csv"
+    writeCsv(path, table)
+    check readCSV(path, newCsvReadOptions(ignoreEmptyLines = some(false))) == table
+    writeCsv(path, table, newWriteOptions(nullString = "NA"))
+    check readCSV(path) == table
+
+  test "empty table writes the header only":
+    check written(people().slice(0, 0)) == "\"id\",\"name\"\n"
+
+  test "a batch size below one raises":
+    expect(ValueError):
+      discard written(people(), newWriteOptions(batchSize = 0))
+
+  test "record batch gives the same text as a table":
+    let schema = newSchema([newField[int32]("id"), newField[string]("name")])
+    let ids = newArray(@[1'i32, 2])
+    let names = newArray(@["a", "b"])
+    check written(newRecordBatch(schema, ids, names)) ==
+      written(newArrowTable(schema, ids, names))
+
+suite "CSV paths":
+
+  var fixture: TestFixture
+
+  setup:
+    fixture = newTestFixture("test_io/csv_paths")
+
+  teardown:
+    fixture.cleanup()
+
+  let table = newArrowTable(newSchema([newField[int64]("a")]), newArray(@[1'i64, 2]))
+
+  test "special characters in a plain path are kept":
+    var names = @["my file.csv", "a#b.csv", "50%20.csv", "é.csv"]
+    when not defined(windows): # which doesn't allow `?` in file names
+      names.add "what?.csv"
+    for name in names:
+      let path = fixture / name
+      writeCsv(path, table)
+      check fileExists(path)
+      check readCSV(path) == table
+
+  test "a file URI is percent-decoded":
+    let path = fixture / "my file.csv"
+    let uri = fileUri(fixture / "my%20file.csv")
+    writeCsv(uri, table)
+    check fileExists(path)
+    check readCSV(uri) == table
+
+  test "relative path":
+    let old = getCurrentDir()
+    let path = fixture / "rel.csv"
+    setCurrentDir(path.parentDir)
+    defer: setCurrentDir(old)
+    writeCsv("rel.csv", table)
+    check fileExists(path)
+    check readCSV("rel.csv") == table
+
+suite "CSV read options":
+
+  var fixture: TestFixture
+
+  setup:
+    fixture = newTestFixture("test_io/csv_options")
+
+  teardown:
+    fixture.cleanup()
+
+  proc source(fixture: TestFixture): string =
+    result = fixture / "in.csv"
+    writeFile(result, "a,b,c\n1,yes,x\n2,no,NA\n")
+
+  test "schema selects columns in its own order":
+    var options = newCsvReadOptions()
+    options.addSchema(newSchema([newField[string]("c"), newField[int32]("a")]))
+    let table = readCSV(source(fixture), options)
+    check table.keys.toSeq == @["c", "a"]
+    check table["a", int32][1] == 2'i32
+
+  test "a schema column missing from the file raises KeyError":
+    var options = newCsvReadOptions()
+    options.addSchema(newSchema([newField[int32]("a"), newField[int32]("nope")]))
+    expect(KeyError):
+      discard readCSV(source(fixture), options)
+
+  test "copied and moved options keep their schema":
+    proc make(): CsvReadOptions =
+      var options = newCsvReadOptions()
+      options.addSchema(newSchema([newField[int64]("a")]))
+      result = options
+    var first = make()
+    var second = first
+    second.addSchema(newSchema([newField[int64]("a")]))
+    first = second
+    var moved = move(second)
+    let holder = @[first, moved]
+    for options in holder:
+      check readCSV(source(fixture), options).keys.toSeq == @["a"]
+
+  test "true, false and null values":
+    let options = newCsvReadOptions(allowNullStrings = some(true))
+    options.addTrueValue("yes")
+    options.addFalseValue("no")
+    options.setNullValues(["NA"])
+    let table = readCSV(source(fixture), options)
+    check table["b", bool][0]
+    check not table["b", bool][1]
+    check table["c", string].isNull(1)
+
+  test "empty lists clear the setting":
+    let options = newCsvReadOptions()
+    options.setColumnNames(["x", "y", "z"])
+    check options.getColumnNames == @["x", "y", "z"]
+    options.setColumnNames([])
+    check options.getColumnNames.len == 0
+    options.setNullValues([])
+    options.setTrueValues([])
+    options.setFalseValues([])
+    check readCSV(source(fixture), options).keys.toSeq == @["a", "b", "c"]
+
+suite "Reading CSV from a stream":
+  var fixture: TestFixture
+  let table = newArrowTable(@[(id: 1'i32, name: "ada"), (id: 2'i32, name: "li\nnus")])
+
+  setup:
+    fixture = newTestFixture("test_csv_stream")
+
+  teardown:
+    fixture.cleanup()
+
+  test "plain and seekable streams":
+    let path = fixture / "plain.csv"
+    writeCsv(path, table)
+    let fs = newLocalFileSystem()
+    with fs.openInputStream(path), stream:
+      check @(readCSV(stream)["name", string]) == @["ada", "li\nnus"]
+    with fs.openInputFile(path), stream:
+      check readCSV(stream).nRows == 2
+
+  test "gzip round trip":
+    let path = fixture / "data.csv.gz"
+    let fs = newLocalFileSystem()
+    with fs.openCompressedOutputStream(path), stream:
+      writeCsv(table, csv.newWriteOptions(), stream)
+    check readFile(path)[0 .. 1] == "\x1f\x8b"
+    with fs.openCompressedInputStream(path), stream:
+      check @(readCSV(stream)["name", string]) == @["ada", "li\nnus"]
+
+  test "options and schema apply":
+    let path = fixture / "semi.csv"
+    writeFile(path, "id;name\n1;ada\n")
+    var options = newCsvReadOptions(delimiter = some(';'))
+    options.addSchema(newSchema([newField[int32]("id")]))
+    with newLocalFileSystem().openInputStream(path), stream:
+      let got = readCSV(stream, options)
+      check got.nColumns == 1
+      check @(got["id", int32]) == @[1'i32]
+
+  test "empty stream raises":
+    let path = fixture / "empty.csv"
+    writeFile(path, "")
+    with newLocalFileSystem().openInputStream(path), stream:
+      expect(OperationError):
+        discard readCSV(stream)

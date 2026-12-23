@@ -312,38 +312,38 @@ proc newIpcFileWriter*(fs: FileSystem, path: string, schema: Schema): IpcFileWri
 
 proc readIpcFile*(uri: string): ArrowTable =
   ## Read an entire IPC file into a table
-  let fs = newFileSystem(uri)
-  let reader = newIpcFileReader(fs, uri)
+  let (fs, path) = resolveUri(uri)
+  let reader = newIpcFileReader(fs, path)
   result = reader.readAll()
 
 proc readIpcStream*(uri: string): ArrowTable =
   ## Read an entire IPC stream file into a table
-  let fs = newFileSystem(uri)
+  let (fs, path) = resolveUri(uri)
 
-  with fs.openInputStream(uri), stream:
+  with fs.openInputStream(path), stream:
     let reader = newIpcStreamReader(stream)
     result = reader.readAll()
 
 proc writeIpcFile*(uri: string, table: ArrowTable) =
   ## Write a table to an IPC file format
-  let fs = newFileSystem(uri)
-  let writer = newIpcFileWriter(fs, uri, table.schema)
+  let (fs, path) = resolveUri(uri)
+  let writer = newIpcFileWriter(fs, path, table.schema)
   defer:
     writer.close()
   writer.writeTable(table)
 
 proc writeIpcFile*(uri: string, batch: RecordBatch) =
   ## Write a record batch to an IPC file format
-  let fs = newFileSystem(uri)
-  let writer = newIpcFileWriter(fs, uri, batch.schema)
+  let (fs, path) = resolveUri(uri)
+  let writer = newIpcFileWriter(fs, path, batch.schema)
   defer:
     writer.close()
   writer.writeRecordBatch(batch)
 
 proc writeIpcStream*(uri: string, table: ArrowTable) =
   ## Write a table to an IPC stream file
-  let fs = newFileSystem(uri)
-  let writer = newIpcStreamWriter(fs, uri, table.schema)
+  let (fs, path) = resolveUri(uri)
+  let writer = newIpcStreamWriter(fs, path, table.schema)
   defer:
     writer.close()
   writer.writeTable(table)

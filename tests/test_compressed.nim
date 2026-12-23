@@ -184,3 +184,13 @@ suite "Compressed I/O Streams":
       let inStream = fs.openCompressedInputStream(path)
       let data = inStream.readString(100)
       check data == "hello world"
+
+  test "gzip file is readable right after close while stream is alive":
+    let path = fixture / "closed.gz"
+    let outStream = fs.openCompressedOutputStream(path)
+    outStream.write("written before close")
+    outStream.close()
+    outStream.close() # calling close twice is safe
+
+    let inStream = fs.openCompressedInputStream(path)
+    check inStream.readString(100) == "written before close"

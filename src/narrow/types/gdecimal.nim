@@ -109,6 +109,14 @@ proc `<=`*(a, b: Decimal256): bool =
 proc `+`*(a, b: Decimal256): Decimal256 =
   result.handle = garrow_decimal256_plus(a.handle, b.handle)
 
+proc `-`*(a, b: Decimal256): Decimal256 =
+  # No decimal256_minus binding: add a to the negation of a copy of b.
+  let negB = garrow_decimal256_copy(b.handle)
+  defer:
+    g_object_unref(negB)
+  garrow_decimal256_negate(negB)
+  result.handle = garrow_decimal256_plus(a.handle, negB)
+
 proc `*`*(a, b: Decimal256): Decimal256 =
   result.handle = garrow_decimal256_multiply(a.handle, b.handle)
 

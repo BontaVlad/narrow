@@ -63,6 +63,22 @@ template dispatchNewTable(
 ): ArrowTable =
   newArrowTableFromArrays(schema, ptrs)
 
+proc asArrayColumns(ptrs: seq[ptr GArrowArray]): seq[ptr GArrowArray] = ptrs
+
+proc asArrayColumns(ptrs: seq[ptr GArrowRecordBatch]): seq[ptr GArrowRecordBatch] =
+  ptrs
+
+proc asArrayColumns(
+    ptrs: seq[ptr GArrowChunkedArray]
+): seq[ptr GArrowChunkedArray] =
+  ptrs
+
+proc asArrayColumns[T](ptrs: seq[T]): seq[ptr GArrowArray] =
+  ## Nested array wrappers expose their own pointer types; Arrow treats them
+  ## all as GArrowArray.
+  for p in ptrs:
+    result.add cast[ptr GArrowArray](p)
+
 template dispatchNewTable(
     schema: Schema, ptrs: openArray[ptr GArrowChunkedArray]
 ): ArrowTable =
@@ -89,16 +105,16 @@ macro newArrowTable*(schema: Schema, args: varargs[typed]): ArrowTable =
       # Map toPtr over every element, inferring the pointer type from the
       # element type so we don't hard-code it here.
       parts.add quote do:
-        (
+        asArrayColumns((
           block:
             var tmp: seq[typeof(`arg`[0].toPtr)] = @[]
             for item in `arg`:
               tmp.add(item.toPtr)
             tmp
-        )
+        ))
     else:
       parts.add quote do:
-        @[`arg`.toPtr]
+        asArrayColumns(@[`arg`.toPtr])
 
   # Fold all parts into one seq expression via `&`
   var seqExpr = parts[0]
@@ -290,6 +306,8 @@ proc equalMetadata*(a, b: ArrowTable, checkMetadata: bool): bool {.inline.} =
 proc slice*(tbl: ArrowTable, offset, length: int64): ArrowTable =
   ## Returns a sub-table covering the range from `offset` to
   ## `offset + length`. The sub-table shares data with the original.
+  if offset notin 0'i64 .. tbl.nRows.int64 or length < 0:
+    raise newException(IndexDefect, "slice " & $offset & "+" & $length & " not in 0 .. " & $tbl.nRows)
   let handle = garrow_table_slice(tbl.handle, offset.gint64, length.gint64)
   result = newArrowTable(handle)
 
@@ -511,15 +529,15 @@ proc isValid*(row: TableRow, idx: int): bool {.inline.} =
 
 proc `$`*(row: TableRow): string =
   ## Returns a string representation of the row.
-  result = "Row " & $row.index & ": ["
-  for i in 0 ..< row.table.nColumns:
-    if i > 0:
-      result &= ", "
-    if row.isNull(i):
-      result &= "null"
-    else:
-      result &= "?"
-  result &= "]"
+  let one = row.table.slice(row.index.int64, 1)
+  var cols = newSeq[ptr GArrowArray](one.nColumns)
+  for i in 0 ..< one.nColumns:
+    let column = garrow_table_get_column_data(one.toPtr, i.gint)
+    cols[i] = verify garrow_chunked_array_combine(column)
+    g_object_unref(column)
+  result = rowToString(row.index, cols)
+  for col in cols:
+    g_object_unref(col)
 
 iterator items*(tbl: ArrowTable): TableRow =
   ## Iterates over all rows in the table as `TableRow` objects.

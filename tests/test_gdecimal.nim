@@ -92,6 +92,14 @@ suite "Decimal256 - Value Type":
     let b = newDecimal256("200")
     check $(a + b) == "300"
 
+  test "arithmetic subtraction leaves rhs unchanged":
+    let a = newDecimal256("100")
+    let b = newDecimal256("30")
+    check $(a - b) == "70"
+    check $b == "30"
+    check $(b - a) == "-70"
+    check $a == "100"
+
   test "arithmetic multiplication":
     let a = newDecimal256("12")
     let b = newDecimal256("3")

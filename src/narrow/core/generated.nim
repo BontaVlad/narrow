@@ -1285,10 +1285,10 @@ type
     len*: guint
 
   guint8* = uint8 ## Generated based on /usr/lib/glib-2.0/include/glibconfig.h:46:23
-  gsize* = culong ## Generated based on /usr/lib/glib-2.0/include/glibconfig.h:83:23
-  gintptr* = clong ## Generated based on /usr/lib/glib-2.0/include/glibconfig.h:109:21
-  gssize* = clong ## Generated based on /usr/lib/glib-2.0/include/glibconfig.h:82:21
-  guintptr* = culong ## Generated based on /usr/lib/glib-2.0/include/glibconfig.h:110:23
+  gsize* = culong64 ## Generated based on /usr/lib/glib-2.0/include/glibconfig.h:83:23
+  gintptr* = clong64 ## Generated based on /usr/lib/glib-2.0/include/glibconfig.h:109:21
+  gssize* = clong64 ## Generated based on /usr/lib/glib-2.0/include/glibconfig.h:82:21
+  guintptr* = culong64 ## Generated based on /usr/lib/glib-2.0/include/glibconfig.h:110:23
   GQuark* = guint32 ## Generated based on /usr/include/glib-2.0/glib/gquark.h:38:17
   guint32* = cuint ## Generated based on /usr/lib/glib-2.0/include/glibconfig.h:57:22
   GError* = struct_GError ## Generated based on /usr/include/glib-2.0/glib/gerror.h:43:24
@@ -1313,7 +1313,7 @@ type
 
   GFormatSizeFlags* = enum_GFormatSizeFlags
     ## Generated based on /usr/include/glib-2.0/glib/gutils.h:302:20
-  guint64* = culong ## Generated based on /usr/lib/glib-2.0/include/glibconfig.h:67:23
+  guint64* = culong64 ## Generated based on /usr/lib/glib-2.0/include/glibconfig.h:67:23
   goffset* = gint64 ## Generated based on /usr/lib/glib-2.0/include/glibconfig.h:93:16
   GVoidFunc* = proc(): void {.cdecl.}
     ## Generated based on /usr/include/glib-2.0/glib/gutils.h:324:16
@@ -1366,7 +1366,7 @@ type
 
   GOnceStatus* = enum_GOnceStatus
     ## Generated based on /usr/include/glib-2.0/glib/gthread.h:102:3
-  gint64* = clong ## Generated based on /usr/lib/glib-2.0/include/glibconfig.h:66:21
+  gint64* = clong64 ## Generated based on /usr/lib/glib-2.0/include/glibconfig.h:66:21
   GAsyncQueue* = struct_GAsyncQueue
     ## Generated based on /usr/include/glib-2.0/glib/gasyncqueue.h:38:29
   GTimeZone* = struct_GTimeZone
@@ -13357,7 +13357,7 @@ type
     ## Generated based on /usr/include/arrow-dataset-glib/partitioning.h:145:1
   GADatasetHivePartitioningClass_queueautoptr* = ptr GQueue
     ## Generated based on /usr/include/arrow-dataset-glib/partitioning.h:145:1
-  compiler_time_t* = clong ## Generated based on /usr/include/bits/types.h:160:26
+  compiler_time_t* = clong64 ## Generated based on /usr/include/bits/types.h:160:26
   union_pthread_mutex_t* {.union, bycopy.} = object
     compiler_data*: struct_pthread_mutex_s
       ## Generated based on /usr/include/bits/pthreadtypes.h:67:9

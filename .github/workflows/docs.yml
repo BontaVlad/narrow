@@ -10,52 +10,30 @@ permissions:
   pages: write
   id-token: write
 
+# Separate groups, so a pull request never cancels a deployment from main.
 concurrency:
-  group: pages
-  cancel-in-progress: true
+  group: docs-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  docs:
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  build:
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Apache Arrow repository
-        run: |
-          wget https://apache.jfrog.io/artifactory/arrow/$(lsb_release --id --short | tr 'A-Z' 'a-z')/apache-arrow-apt-source-latest-$(lsb_release --codename --short).deb
-          sudo apt-get install -y ./apache-arrow-apt-source-latest-$(lsb_release --codename --short).deb
-          sudo apt-get update
-
-      - name: Cache apt packages
-        uses: awalsh128/cache-apt-pkgs-action@latest
+      - uses: ./.github/actions/setup
         with:
-          packages: clang libclang-dev libarrow-glib-dev libarrow-dataset-glib-dev libparquet-glib-dev libglib2.0-dev pkg-config
-          version: 1.0
+          packages: nimibook
 
-      - name: Cache Nim
+      - name: Cache compiled pages
         uses: actions/cache@v4
         with:
-          path: |
-            ~/nimdir
-            ~/.nimble
-            ~/.cache/nim
-          key: ${{ runner.os }}-nim-docs-${{ hashFiles('*.nimble') }}
-          restore-keys: |
-            ${{ runner.os }}-nim-docs-
+          path: ~/.cache/nim
+          key: ${{ runner.os }}-docs-${{ hashFiles('src/**', 'docs/cookbook/**') }}
+          restore-keys: ${{ runner.os }}-docs-
 
-      - uses: iffy/install-nim@v5
-        with:
-          version: binary:stable
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - uses: extractions/setup-just@v2
-
-      - name: Install Nim dependencies
-        run: nimble install -y
+      - name: Build cookbook (runs every snippet)
+        run: just cookbook
 
       - name: Generate API docs
         run: |
@@ -63,14 +41,9 @@ jobs:
           mv docs/theindex.html docs/index.html
           touch docs/.nojekyll
 
-      - name: Generate cookbook
-        run: just cookbook-ci
-
       - name: Link cookbook from API docs index
         run: |
-          if [ -f docs/index.html ]; then
-            sed -i 's#</body>#<p><a href="cookbook/htmldocs/index.html">Cookbook</a></p></body>#' docs/index.html
-          fi
+          perl -pi -e 's#</body>#<p><a href="cookbook/cookbook.html">Cookbook</a></p></body>#' docs/index.html
 
       - uses: actions/configure-pages@v4
 
@@ -78,7 +51,14 @@ jobs:
         with:
           path: docs
 
+  deploy:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
         uses: actions/deploy-pages@v4

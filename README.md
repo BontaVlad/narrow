@@ -25,7 +25,7 @@ Narrow wraps the Apache Arrow GLib C API to provide Nim with:
 ## Documentation
 
 - [API docs](https://bontavlad.github.io/narrow/) — generated from source
-- [Cookbook](https://bontavlad.github.io/narrow/cookbook/htmldocs/) — runnable recipes for common tasks
+- [Cookbook](https://bontavlad.github.io/narrow/cookbook/cookbook.html) — task-oriented recipes; every snippet runs when the book is built
 
 ## Requirements
 
@@ -57,12 +57,12 @@ The `apache-arrow-glib` Homebrew formula includes all required components:
 
 **Windows (MSYS2):**
 
-Install [MSYS2](https://www.msys2.org/), then open a **MSYS2 MINGW64** terminal and run:
+Install [MSYS2](https://www.msys2.org/), then open a **MSYS2 UCRT64** terminal and run:
 ```bash
-pacman -S mingw-w64-x86_64-gcc mingw-w64-x86_64-pkg-config mingw-w64-x86_64-glib2 mingw-w64-x86_64-arrow
+pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-glib2 mingw-w64-ucrt-x86_64-arrow
 ```
 
-All subsequent commands (`nimble install`, `nimble test`, etc.) must also be run from the **MSYS2 MINGW64** terminal, as `pkg-config` and the compiler are only available there.
+All subsequent commands (`nimble install`, `nimble test`, etc.) must also be run from the **MSYS2 UCRT64** terminal, as `pkg-config` and the compiler are only available there.
 
 ## Installation
 
@@ -218,6 +218,18 @@ Or with nimble:
 
 ```bash
 LSAN_OPTIONS="suppressions=lsan.supp:print_suppressions=0" nimble test -d:useSanitizers
+```
+
+### Building the Cookbook
+
+The [cookbook](docs/cookbook/book) is a [nimibook](https://github.com/pietroppeter/nimibook).
+Building it compiles and runs every snippet, so a broken recipe fails the build.
+It needs nimibook and, on Linux, PCRE1 (`libpcre3` on Ubuntu, `pcre` on Arch):
+
+```bash
+nimble install -y nimibook
+just cookbook                        # whole book, into docs/cookbook/cookbook.html
+just cookbook-page files/csv_files   # only the pages you are editing
 ```
 
 ### Generating Bindings

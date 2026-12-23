@@ -28,8 +28,13 @@ tests/expr_debug.nim
 tests/test_rg_leak.nim
 tests/higher/test_cookbook
 
-# Script binaries
-scripts/cookbook_runner
+# Generated docs
+docs/*
+!docs/cookbook/
+docs/cookbook/**/*.html
+docs/cookbook/assets/
+docs/cookbook/book.json
+docs/cookbook/**/*.log
 
 # Benchmark binaries and results
 benchmarks/bench_*

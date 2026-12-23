@@ -1,0 +1,9 @@
+[nimib]
+srcDir = "book"
+homeDir = "."
+
+[nimibook]
+language = "en-us"
+title = "narrow Cookbook"
+description = "Recipes for common tasks when working with Apache Arrow in Nim using narrow"
+git_repository_url = "https://github.com/BontaVlad/narrow"

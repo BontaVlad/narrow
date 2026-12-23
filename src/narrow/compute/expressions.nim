@@ -13,6 +13,7 @@ import ../core/ffi
 import ../core/error
 import ../core/utils
 import ./match_substring_options
+import ./functions_options
 import ../compute/statistics
 
 # ============================================================================
@@ -901,10 +902,11 @@ proc newCallExpression*(
     args: move(childExprs),
   )
 
-proc newCallExpressionWithOptions*(
-    function: sink string, options: MatchSubstringOptions, args: openArray[Expression]
+proc newCallExpressionWithOptionsImpl(
+    function: sink string,
+    coptions: ptr GArrowFunctionOptions,
+    args: openArray[Expression],
 ): Expression =
-  ## Creates a call expression with MatchSubstringOptions.
   let cfunc = function.cstring
   var argList = newGList[ptr GArrowExpression]()
   var childExprs = newSeqOfCap[Expression](args.len)
@@ -915,12 +917,40 @@ proc newCallExpressionWithOptions*(
   new(result)
   result[] = ExpressionObj(
     kind: ekCall,
-    handle: cast[ptr GArrowExpression](garrow_call_expression_new(
-      cfunc, argList.toPtr, cast[ptr GArrowFunctionOptions](options.toPtr)
-    )),
+    handle: cast[ptr GArrowExpression](
+      garrow_call_expression_new(cfunc, argList.toPtr, coptions)
+    ),
     functionName: move(function),
     args: move(childExprs),
   )
+
+proc newCallExpressionWithOptions*(
+    function: sink string, options: MatchSubstringOptions, args: openArray[Expression]
+): Expression =
+  ## Creates a call expression with MatchSubstringOptions.
+  newCallExpressionWithOptionsImpl(
+    function, cast[ptr GArrowFunctionOptions](options.toPtr), args
+  )
+
+proc newCallExpressionWithOptions*(
+    function: sink string, options: SetLookupOptions, args: openArray[Expression]
+): Expression =
+  ## Creates a call expression with SetLookupOptions.
+  newCallExpressionWithOptionsImpl(
+    function, cast[ptr GArrowFunctionOptions](options.toPtr), args
+  )
+
+proc newSetLookupOptions*[T](valueSet: Array[T]): SetLookupOptions =
+  ## Creates SetLookupOptions whose value set is the given array.
+  let datum = newDatum(valueSet)
+  result.handle = garrow_set_lookup_options_new(datum.toPtr)
+
+proc isIn*[T: ArrowPrimitive](
+    expr: Expression, values: openArray[T]
+): Expression =
+  ## Tests whether each value of `expr` is in `values`.
+  let options = newSetLookupOptions(newArray(@values))
+  newCallExpressionWithOptions("is_in", options, [expr])
 
 # ============================================================================
 # Convenience — Comparisons

@@ -45,6 +45,13 @@ suite "Field - Creation and Properties":
     check field.name == "timestamp"
     check $field.dataType == "int64"
 
+  test "Field isNullable and nullable flag":
+    check newField[int32]("id").isNullable
+    check not newField[int32]("id", nullable = false).isNullable
+    let gtype = newGType(int64)
+    check newField("ts", gtype).isNullable
+    check not newField("ts", gtype, nullable = false).isNullable
+
 suite "Schema - Creation and Basic Operations":
   test "Create schema with multiple fields":
     let schema = newSchema([

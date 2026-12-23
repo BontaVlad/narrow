@@ -28,9 +28,8 @@ suite "Time64 - Creation and Operations":
     check t.toMicros() == 1000000.0
 
   test "Time64 string representation":
-    let t = newTime64(1000000000'i64)
-    let str = $t
-    check str.contains("ms")
+    let t = newTime64(1000000000'i64)  # 1 second in nanos = 1000 ms
+    check $t == "1000 ms"
 
 suite "Time32Array - Building and Operations":
 
@@ -112,6 +111,36 @@ suite "Time64Array - Building and Operations":
     let arr = builder.finish()
     let str = $arr
     check str.len > 0
+
+  test "Time32Array isNull and Date32Array len, isNull":
+    var t32b = newTime32ArrayBuilder(GARROW_TIME_UNIT_SECOND)
+    t32b.append(60'i32)
+    t32b.appendNull()
+    let t32a = t32b.finish()
+    check t32a.len == 2
+    check not t32a.isNull(0)
+    check t32a.isNull(1)
+    expect(IndexDefect):
+      discard t32a.isNull(2)
+
+    var t64b = newTime64ArrayBuilder(GARROW_TIME_UNIT_MICRO)
+    t64b.appendNull()
+    t64b.append(1000'i64)
+    let t64a = t64b.finish()
+    check t64a.isNull(0)
+    check not t64a.isNull(1)
+    expect(IndexDefect):
+      discard t64a.isNull(-1)
+
+    var d32b = newDate32ArrayBuilder()
+    d32b.append(newDate32(10'i32))
+    d32b.appendNull()
+    let d32a = d32b.finish()
+    check d32a.len == 2
+    check not d32a.isNull(0)
+    check d32a.isNull(1)
+    expect(IndexDefect):
+      discard d32a.isNull(2)
 
 suite "Duration - Operations and Conversions":
 

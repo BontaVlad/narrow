@@ -2,7 +2,9 @@
 ##
 ## Each line must be a JSON object representing one row. Column types are
 ## inferred from the JSON structure.
+import std/options
 import ../core/[ffi, error]
+import ../column/metadata
 import ../tabular/table
 import ./filesystem
 
@@ -14,21 +16,17 @@ type
 
   JsonReadOptions* = object ## Options for JSON reading.
     handle*: ptr GArrowJSONReadOptions
+    schema: Option[Schema]
 
   JsonReader* = object ## Reader for line-delimited JSON files.
     handle*: ptr GArrowJSONReader
 
-proc newJsonReadOptions*(): JsonReadOptions =
-  ## Creates `JsonReadOptions` with default settings.
-  let handle = garrow_json_read_options_new()
-  if handle.isNil:
-    raise newException(IOError, "Failed to create JsonReadOptions")
-  result.handle = handle
-
 proc newJsonReadOptions*(
-    unexpectedFieldBehavior: JsonUnexpectedFieldBehavior
+    unexpectedFieldBehavior: JsonUnexpectedFieldBehavior = Ignore,
+    schema: Schema = Schema(),
 ): JsonReadOptions =
-  ## Creates `JsonReadOptions` with a specified unexpected-field behavior.
+  ## Creates `JsonReadOptions` with an optional unexpected-field behavior and
+  ## schema.
   let handle = garrow_json_read_options_new()
   if handle.isNil:
     raise newException(IOError, "Failed to create JsonReadOptions")
@@ -39,15 +37,24 @@ proc newJsonReadOptions*(
     result.handle, "unexpected-field-behavior", gint(unexpectedFieldBehavior.ord), nil
   )
 
+  if schema.handle != nil:
+    g_object_set(result.handle, "schema", schema.handle, nil)
+    result.schema = some(schema)
+
 proc `=destroy`*(o: JsonReadOptions) =
   if o.handle != nil:
     g_object_unref(o.handle)
+  # A generic field type only has the `var` form of the hook.
+  `=destroy`(cast[ptr Option[Schema]](addr o.schema)[])
 
 proc `=wasMoved`*(o: var JsonReadOptions) =
   o.handle = nil
+  # Not an assignment: that would release the schema the new owner now holds.
+  `=wasMoved`(o.schema)
 
 proc `=dup`*(o: JsonReadOptions): JsonReadOptions =
   result.handle = o.handle
+  result.schema = o.schema
   if o.handle != nil:
     discard g_object_ref(o.handle)
 
@@ -58,6 +65,12 @@ proc `=copy`*(dest: var JsonReadOptions, src: JsonReadOptions) =
     dest.handle = src.handle
     if src.handle != nil:
       discard g_object_ref(dest.handle)
+  dest.schema = src.schema
+
+proc `schema=`*(options: var JsonReadOptions, schema: Schema) =
+  ## Sets the schema used to read JSON, overriding type inference.
+  g_object_set(options.handle, "schema", schema.handle, nil)
+  options.schema = some(schema)
 
 proc unexpectedFieldBehavior*(options: JsonReadOptions): JsonUnexpectedFieldBehavior =
   var value: gint
@@ -104,8 +117,8 @@ proc read*(reader: JsonReader): ArrowTable =
 
 proc readJSON*(uri: string, options: JsonReadOptions): ArrowTable =
   ## Reads a line-delimited JSON file into an `ArrowTable` using the given options.
-  let fs = newFileSystem(uri)
-  with fs.openInputStream(uri), stream:
+  let (fs, path) = resolveUri(uri)
+  with fs.openInputStream(path), stream:
     let reader = newJsonReader(stream, options)
     result = reader.read()
 
