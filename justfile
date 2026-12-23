@@ -13,7 +13,7 @@ coverage_dir := "coverage"
 parallel := "false"
 cores    := "4"
 mm       := "orc"      # orc | arc
-mode     := "debug"    # debug | release
+mode     := "debug"    # debug (with ASAN) | plain (no ASAN) | release
 leaks    := "true"     # true | false
 
 # Compiler
@@ -424,7 +424,10 @@ _run-tests parallel cores mm mode leaks:
     RELEASE_FLAGS="{{_release_flags}}"
 
     mkdir -p "$OUT_ROOT"
-    mapfile -t TEST_FILES < <(find "$TEST_ROOT" -name 'test_*.nim' | sort)
+    # A loop, not mapfile: macOS ships bash 3.2.
+    TEST_FILES=()
+    while IFS= read -r file; do TEST_FILES+=("$file"); done \
+        < <(find "$TEST_ROOT" -name 'test_*.nim' | sort)
 
     if [[ "{{leaks}}" == "true" ]]; then
         ASAN_OPTIONS="detect_leaks=1"
@@ -445,7 +448,7 @@ _run-tests parallel cores mm mode leaks:
 
         if [[ "$MODE" == "debug" ]]; then
             flags="$flags $DEBUG_FLAGS $SANITIZER_FLAGS"
-        else
+        elif [[ "$MODE" == "release" ]]; then
             flags="$flags $RELEASE_FLAGS"
         fi
 
@@ -460,7 +463,16 @@ _run-tests parallel cores mm mode leaks:
             "$outdir/$name"
     }
 
-    export -f run_test
+    # Prints each file's output in one piece, so parallel runs stay readable.
+    run_test_buffered() {
+        local log="$OUT_ROOT/$(basename "$1" .nim).log" rc=0
+        run_test "$1" > "$log" 2>&1 || rc=1
+        cat "$log"
+        [[ $rc == 0 ]] || echo "FAILED: $1" >&2
+        return $rc
+    }
+
+    export -f run_test run_test_buffered
     export OUT_ROOT MM MODE CC ASAN_OPTIONS LSAN_OPTIONS
     export BASE_FLAGS DEBUG_FLAGS SANITIZER_FLAGS RELEASE_FLAGS
 
@@ -469,7 +481,7 @@ _run-tests parallel cores mm mode leaks:
     status=0
     if [[ "$PARALLEL" == "true" ]]; then
         printf '%s\n' "${TEST_FILES[@]}" \
-            | xargs -P "$CORES" -I {} bash -c 'run_test "$1" || { echo "FAILED: $1" >&2; exit 1; }' _ {} \
+            | xargs -P "$CORES" -I {} bash -c 'run_test_buffered "$1"' _ {} \
             || status=1
     else
         for file in "${TEST_FILES[@]}"; do

@@ -1,0 +1,154 @@
+name: Set up narrow
+description: Installs Arrow GLib, Nim, just and the Nim packages on Linux or macOS
+
+inputs:
+  packages:
+    description: Extra Nim packages to install, separated by spaces
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - uses: extractions/setup-just@v2
+
+    # ---- Linux: Ubuntu lacks the GLib 2.86 that narrow needs ----
+    - name: Set library paths (Linux)
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        P=/opt/glib
+        echo "PKG_CONFIG_PATH=$P/lib/x86_64-linux-gnu/pkgconfig:$P/lib/pkgconfig" >> "$GITHUB_ENV"
+        echo "LD_LIBRARY_PATH=$P/lib/x86_64-linux-gnu:$P/lib" >> "$GITHUB_ENV"
+
+    - name: Cache GLib 2.86
+      if: runner.os == 'Linux'
+      id: cache-glib
+      uses: actions/cache@v4
+      with:
+        path: /opt/glib
+        key: ${{ runner.os }}-glib-2.86.4
+
+    - name: Build GLib 2.86.4
+      if: runner.os == 'Linux' && steps.cache-glib.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        GLIB_PREFIX: /opt/glib
+        GLIB_VERSION: "2.86.4"
+        PCRE2_VERSION: "10.44"
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y ninja-build python3-pip libz-dev
+        sudo pip3 install meson --break-system-packages
+
+        cd /tmp
+
+        # libffi
+        wget -q https://github.com/libffi/libffi/releases/download/v3.4.8/libffi-3.4.8.tar.gz
+        tar xzf libffi-3.4.8.tar.gz
+        cd libffi-3.4.8
+        ./configure --prefix=$GLIB_PREFIX
+        make -j$(nproc)
+        sudo make install
+        cd /tmp
+
+        # PCRE2
+        wget -q https://github.com/PCRE2Project/pcre2/releases/download/pcre2-${PCRE2_VERSION}/pcre2-${PCRE2_VERSION}.tar.gz
+        tar xzf pcre2-${PCRE2_VERSION}.tar.gz
+        cd pcre2-${PCRE2_VERSION}
+        ./configure --prefix=$GLIB_PREFIX --enable-jit --disable-static
+        make -j$(nproc)
+        sudo make install
+        cd /tmp
+
+        # GLib
+        wget -q https://download.gnome.org/sources/glib/2.86/glib-${GLIB_VERSION}.tar.xz
+        tar xJf glib-${GLIB_VERSION}.tar.xz
+        cd glib-${GLIB_VERSION}
+        meson setup build \
+          --prefix=$GLIB_PREFIX \
+          --default-library=shared \
+          -Dtests=false \
+          -Dlibmount=disabled
+        ninja -C build
+        sudo ninja -C build install
+
+    - name: Install Apache Arrow repository (Linux)
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        wget -q https://apache.jfrog.io/artifactory/arrow/$(lsb_release --id --short | tr 'A-Z' 'a-z')/apache-arrow-apt-source-latest-$(lsb_release --codename --short).deb
+        sudo apt-get install -y ./apache-arrow-apt-source-latest-$(lsb_release --codename --short).deb
+        sudo apt-get update
+
+    # libpcre3 is for nimib, which the cookbook uses.
+    - name: Cache apt packages (Linux)
+      if: runner.os == 'Linux'
+      uses: awalsh128/cache-apt-pkgs-action@v1
+      with:
+        packages: libarrow-dev libarrow-glib-dev libarrow-dataset-glib-dev libparquet-glib-dev libgirepository1.0-dev libpcre3 pkg-config
+        version: 1.1
+
+    # ---- macOS ----
+    - name: Install Arrow GLib (macOS)
+      if: runner.os == 'macOS'
+      shell: bash
+      env:
+        HOMEBREW_NO_AUTO_UPDATE: "1"
+        HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+      run: |
+        brew install apache-arrow-glib pkg-config
+        echo "PKG_CONFIG_PATH=$(brew --prefix)/lib/pkgconfig:$(brew --prefix libffi)/lib/pkgconfig" >> "$GITHUB_ENV"
+
+    # ---- Nim ----
+    # The week in the key picks up new stable Nim releases.
+    - name: Get the week
+      id: week
+      shell: bash
+      run: echo "week=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
+
+    - name: Cache Nim
+      id: cache-nim
+      uses: actions/cache@v4
+      with:
+        path: nimdir
+        key: ${{ runner.os }}-${{ runner.arch }}-nim-stable-${{ steps.week.outputs.week }}
+
+    - name: Install Nim
+      if: steps.cache-nim.outputs.cache-hit != 'true'
+      uses: iffy/install-nim@v5
+      with:
+        version: binary:stable
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+
+    - name: Add Nim to PATH
+      shell: bash
+      run: |
+        echo "$GITHUB_WORKSPACE/nimdir/bin" >> "$GITHUB_PATH"
+        echo "$HOME/.nimble/bin" >> "$GITHUB_PATH"
+
+    - name: Cache Nim packages
+      id: cache-pkgs
+      uses: actions/cache@v4
+      with:
+        path: ~/.nimble
+        key: ${{ runner.os }}-nimble-${{ inputs.packages }}-${{ hashFiles('narrow.nimble') }}
+
+    - name: Install Nim packages
+      if: steps.cache-pkgs.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        nimble install -y --depsOnly
+        for p in $PACKAGES; do nimble install -y "$p"; done
+
+    - name: Show versions
+      shell: bash
+      run: |
+        nim --version | head -1
+        clang --version | head -1
+        for m in arrow-glib arrow-dataset-glib parquet-glib glib-2.0; do
+          echo "$m $(pkg-config --modversion $m)"
+        done

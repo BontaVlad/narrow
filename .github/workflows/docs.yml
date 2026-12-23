@@ -10,38 +10,27 @@ permissions:
   pages: write
   id-token: write
 
+# Separate groups, so a pull request never cancels a deployment from main.
 concurrency:
-  group: pages
-  cancel-in-progress: true
+  group: docs-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Built on macOS: Homebrew ships a current apache-arrow-glib and GLib, while
-  # Ubuntu runners lack the GLib 2.86 that narrow needs (see tests.yml).
   build:
-    runs-on: macos-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Arrow GLib and PCRE
-        run: |
-          brew install apache-arrow-glib pkg-config pcre
-          echo "PKG_CONFIG_PATH=$(brew --prefix libffi)/lib/pkgconfig" >> "$GITHUB_ENV"
-          # nimib loads libpcre at runtime; Homebrew's lib dir is not on the
-          # default dyld search path on Apple Silicon.
-          echo "DYLD_FALLBACK_LIBRARY_PATH=$(brew --prefix)/lib:/usr/local/lib:/usr/lib" >> "$GITHUB_ENV"
-
-      - uses: iffy/install-nim@v5
+      - uses: ./.github/actions/setup
         with:
-          version: binary:stable
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          packages: nimibook
 
-      - uses: extractions/setup-just@v2
-
-      - name: Install Nim dependencies
-        run: |
-          nimble install -y
-          nimble install -y nimibook
+      - name: Cache compiled pages
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/nim
+          key: ${{ runner.os }}-docs-${{ hashFiles('src/**', 'docs/cookbook/**') }}
+          restore-keys: ${{ runner.os }}-docs-
 
       - name: Build cookbook (runs every snippet)
         run: just cookbook
