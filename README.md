@@ -57,12 +57,12 @@ The `apache-arrow-glib` Homebrew formula includes all required components:
 
 **Windows (MSYS2):**
 
-Install [MSYS2](https://www.msys2.org/), then open a **MSYS2 MINGW64** terminal and run:
+Install [MSYS2](https://www.msys2.org/), then open a **MSYS2 UCRT64** terminal and run:
 ```bash
-pacman -S mingw-w64-x86_64-gcc mingw-w64-x86_64-pkg-config mingw-w64-x86_64-glib2 mingw-w64-x86_64-arrow
+pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-glib2 mingw-w64-ucrt-x86_64-arrow
 ```
 
-All subsequent commands (`nimble install`, `nimble test`, etc.) must also be run from the **MSYS2 MINGW64** terminal, as `pkg-config` and the compiler are only available there.
+All subsequent commands (`nimble install`, `nimble test`, etc.) must also be run from the **MSYS2 UCRT64** terminal, as `pkg-config` and the compiler are only available there.
 
 ## Installation
 

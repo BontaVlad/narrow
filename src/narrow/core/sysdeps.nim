@@ -70,7 +70,7 @@ Install the Arrow GLib development files (Arrow GLib >= """ & $MinArrowGlib &
   Debian/Ubuntu:  libarrow-glib-dev libarrow-dataset-glib-dev libparquet-glib-dev
                   (from https://arrow.apache.org/install/)
   macOS:          brew install apache-arrow-glib
-  MSYS2:          pacman -S mingw-w64-x86_64-arrow
+  MSYS2:          pacman -S mingw-w64-ucrt-x86_64-arrow
   conda:          conda install -c conda-forge arrow-c-glib
 If they are installed in a non-standard prefix, add its lib/pkgconfig
 directory to PKG_CONFIG_PATH. To configure the build by hand instead, see

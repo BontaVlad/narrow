@@ -29,8 +29,8 @@ jobs:
             glib_prefix: /usr/local
             pkg_config_path: /usr/local/lib/pkgconfig:/opt/homebrew/lib/pkgconfig:/usr/local/opt/libffi/lib/pkgconfig
           - os: windows-latest
-            glib_prefix: C:/msys64/mingw64
-            pkg_config_path: C:/msys64/mingw64/lib/pkgconfig
+            glib_prefix: C:/msys64/ucrt64
+            pkg_config_path: C:/msys64/ucrt64/lib/pkgconfig
     env:
       GLIB_PREFIX: ${{ matrix.glib_prefix }}
       PKG_CONFIG_PATH: ${{ matrix.pkg_config_path }}
@@ -49,17 +49,17 @@ jobs:
       if: runner.os == 'Windows'
       uses: msys2/setup-msys2@v2
       with:
-        msystem: MINGW64
+        msystem: UCRT64
         update: true
         cache: true
         install: >-
-          mingw-w64-x86_64-gcc
-          mingw-w64-x86_64-pkg-config
-          mingw-w64-x86_64-glib2
-          mingw-w64-x86_64-arrow
-          mingw-w64-x86_64-git
-          mingw-w64-x86_64-nim
-          mingw-w64-x86_64-nimble
+          mingw-w64-ucrt-x86_64-gcc
+          mingw-w64-ucrt-x86_64-pkgconf
+          mingw-w64-ucrt-x86_64-glib2
+          mingw-w64-ucrt-x86_64-arrow
+          mingw-w64-ucrt-x86_64-git
+          mingw-w64-ucrt-x86_64-nim
+          mingw-w64-ucrt-x86_64-nimble
 
     - name: Add LLVM repository
       if: runner.os == 'Linux'

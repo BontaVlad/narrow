@@ -34,11 +34,11 @@ brew install apache-arrow-glib
 ```
 
 The formula includes all three Arrow modules and GLib. On Windows, open a
-MSYS2 MINGW64 terminal and run:
+MSYS2 UCRT64 terminal and run:
 
 ```bash
-pacman -S mingw-w64-x86_64-gcc mingw-w64-x86_64-pkg-config \
-  mingw-w64-x86_64-glib2 mingw-w64-x86_64-arrow
+pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-pkgconf \
+  mingw-w64-ucrt-x86_64-glib2 mingw-w64-ucrt-x86_64-arrow
 ```
 
 Arrow GLib is also available from conda:
