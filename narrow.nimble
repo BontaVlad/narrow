@@ -10,12 +10,18 @@ installExt    = @["nim", "c"]
 requires "nim >= 2.2.6"
 requires "unittest2 >= 0.2.3"
 
+# Only for the benchmarks, so installing narrow doesn't pull it in.
+taskRequires "benchmark", "criterion >= 0.3.1"
+
 task test, "Run the test suite":
   for file in walkDirRec("tests"):
     if file.endsWith(".nim") and file.startsWith("tests/test_"):
       let name = file.splitFile.name
       exec fmt"nim c --verbosity:0 --hints:off --mm:orc -o:nimcache/tests/{name} {file}"
       exec fmt"./nimcache/tests/{name}"
+
+task benchmark, "Install criterion and run all benchmarks":
+  exec "just benchmark"
 
 task generate, "Generate bindings":
   # Futhark is required only for binding generation, not for normal use
