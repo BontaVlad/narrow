@@ -1,4 +1,4 @@
-import std/[os, tempfiles, strformat]
+import std/[os, tempfiles, strformat, strutils]
 import unittest2
 import testfixture
 import ../src/narrow/[core/ffi, io/filesystem]
@@ -30,7 +30,7 @@ suite "FileInfo retrieval":
     check info.isDir
     check info.fileType == GARROW_FILE_TYPE_DIR
     check info.exists
-    check info.path == $dir
+    check info.path == ($dir).replace('\\', '/')
 
   test "getFileInfo - existing file":
     let fs = newLocalFileSystem()
@@ -39,7 +39,7 @@ suite "FileInfo retrieval":
     check info.fileType == GARROW_FILE_TYPE_FILE
     check info.isFile
     check info.exists
-    check info.path == $file
+    check info.path == ($file).replace('\\', '/')
     check info.extension == "tmp"
 
   test "getFileInfo - non-existent path":

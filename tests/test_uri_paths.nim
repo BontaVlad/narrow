@@ -34,13 +34,18 @@ suite "Paths and file URIs":
   test "file URI with encoded characters":
     createDir(fixture / "my dir#1")
     let encoded = (fixture / "my dir%231" / "data").replace(" ", "%20")
-    roundTrips("file://" & encoded)
+    roundTrips(fileUri(encoded))
     for ext in ["csv", "parquet", "feather", "arrow", "arrows"]:
       check fileExists(fixture / "my dir#1" / "data." & ext)
 
   test "readJSON and newDataset take file URIs":
     writeFile(fixture / "data.json", "{\"id\":1}\n{\"id\":2}\n")
-    check readJSON("file://" & absolutePath(fixture / "data.json")).nRows == 2
+    check readJSON(fileUri(fixture / "data.json")).nRows == 2
     createDir(fixture / "set")
     writeTable(table, fixture / "set" / "part.parquet")
-    check newDataset("file://" & absolutePath(fixture / "set")).toTable() == table
+    check newDataset(fileUri(fixture / "set")).toTable() == table
+
+  test "Windows drive letters":
+    check resolveUri(r"C:\my data\a#1.csv").path == r"C:\my data\a#1.csv"
+    when defined(windows):
+      check resolveUri("file:///C:/my%20data/a.csv").path == "C:/my data/a.csv"

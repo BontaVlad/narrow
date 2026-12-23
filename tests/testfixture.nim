@@ -22,6 +22,11 @@ import std/[os, times, strformat, strutils, random, algorithm]
 when defined(posix):
   import std/posix
 
+proc fileUri*(path: string): string =
+  ## `file://` URI for an absolute path; `C:\a` becomes `file:///C:/a`.
+  let slashed = path.replace('\\', '/')
+  "file://" & (if slashed.startsWith("/"): slashed else: "/" & slashed)
+
 const
   BaseDir* = "/tmp/narrow"
   RunsDir = BaseDir / "runs"

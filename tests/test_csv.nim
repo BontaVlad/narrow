@@ -11,7 +11,7 @@ suite "Reading CSV":
     check table.nRows == 100
 
   test "read csv file with full uri":
-    let uri = "file://" & getCurrentDir() & "/tests/customers-100.csv"
+    let uri = fileUri(getCurrentDir() / "tests/customers-100.csv")
     let table = readCSV(uri)
     check table.nRows == 100
 
@@ -320,7 +320,10 @@ suite "CSV paths":
   let table = newArrowTable(newSchema([newField[int64]("a")]), newArray(@[1'i64, 2]))
 
   test "special characters in a plain path are kept":
-    for name in ["my file.csv", "a#b.csv", "50%20.csv", "what?.csv", "é.csv"]:
+    var names = @["my file.csv", "a#b.csv", "50%20.csv", "é.csv"]
+    when not defined(windows): # which doesn't allow `?` in file names
+      names.add "what?.csv"
+    for name in names:
       let path = fixture / name
       writeCsv(path, table)
       check fileExists(path)
@@ -328,7 +331,7 @@ suite "CSV paths":
 
   test "a file URI is percent-decoded":
     let path = fixture / "my file.csv"
-    let uri = "file://" & (fixture / "my%20file.csv")
+    let uri = fileUri(fixture / "my%20file.csv")
     writeCsv(uri, table)
     check fileExists(path)
     check readCSV(uri) == table

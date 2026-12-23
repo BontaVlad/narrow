@@ -3,7 +3,7 @@
 ## `LocalFileSystem` provides access to the local disk. `SubTreeFileSystem`
 ## sandboxes access to a subdirectory. All filesystems support input/output
 ## streams, file info, and directory listing.
-from std/strutils import startsWith
+from std/strutils import isAlphaAscii, startsWith
 import ../core/[ffi, error, utils]
 import ../types/[gtypes, glist]
 
@@ -150,6 +150,18 @@ proc getScheme*(uriString: string): string =
   if scheme != nil:
     result = $scheme
     g_free(scheme)
+
+proc isPlainPath(uri: string): bool =
+  ## A path without a scheme. One letter is a Windows drive (`C:\data`), not a
+  ## scheme.
+  getScheme(uri).len <= 1
+
+proc withoutDriveSlash(path: string): string =
+  ## The path of `file:///C:/data` is `/C:/data`; Windows can't open the slash.
+  when defined(windows):
+    if path.len >= 3 and path[0] == '/' and path[1].isAlphaAscii and path[2] == ':':
+      return path[1 .. ^1]
+  path
 
 proc scheme*(u: Uri): string =
   let s = g_uri_get_scheme(u.handle)
@@ -679,14 +691,13 @@ proc newFileSystem*(uri: string): FileSystem =
   ## let s3Fs = newFileSystem("s3://my-bucket/prefix")
   ## ```
   new(result)
-  let scheme = getScheme(uri)
   let uriString =
-    if scheme.len > 0:
-      uri
-    else:
+    if uri.isPlainPath:
       # The local file system has no root of its own, and a plain path need not
       # be a valid URI: it can be relative or contain spaces.
       "file:///"
+    else:
+      uri
   let handle = verify garrow_file_system_create(uriString.cstring)
   result.handle = handle
 
@@ -708,14 +719,15 @@ proc pathInFileSystem(uri: Uri): string =
   if uri.scheme in ["s3", "gs", "gcs"]:
     uri.host & uri.path
   else:
-    uri.path
+    uri.path.withoutDriveSlash
 
 proc resolveUri*(uri: string): tuple[fs: FileSystem, path: string] =
   ## Splits a URI into its file system and the path to open on it. Text without
   ## a scheme is a local path and is used as it is, so it can be relative or
   ## contain spaces, `#` and `%`; in a URI those have to be percent-encoded.
+  ## On Windows, write `C:\data\a.csv` or `file:///C:/data/a.csv`.
   let path =
-    if getScheme(uri).len == 0:
+    if uri.isPlainPath:
       uri
     else:
       newUri(uri).pathInFileSystem
@@ -846,7 +858,11 @@ proc openReadable*(fs: FileSystem, path: string, memoryMap = true): SeekableInpu
   ## the file while they exist: reading a page that is gone raises SIGBUS.
   ## Pass `memoryMap = false` to read through ordinary file I/O instead.
   if memoryMap and fs.isLocal:
-    let local = if path.startsWith("file://"): path["file://".len .. ^1] else: path
+    let local =
+      if path.startsWith("file://"):
+        path["file://".len .. ^1].withoutDriveSlash
+      else:
+        path
     let handle = verify garrow_memory_mapped_input_stream_new(local.cstring)
     result.handle = cast[ptr GArrowSeekableInputStream](handle)
   else:

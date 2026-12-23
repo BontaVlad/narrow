@@ -1,5 +1,6 @@
 import std/os
 import unittest2
+import testfixture
 import ../src/narrow/io/filesystem
 
 suite "Uri parsing and access":
@@ -106,16 +107,16 @@ suite "Uri parsing and access":
 suite "Uri with FileSystem":
 
   test "newFileSystem from Uri object":
-    let uri = newUri("file://" & getCurrentDir())
+    let uri = newUri(fileUri(getCurrentDir()))
     let fs = newFileSystem(uri)
     check fs.isValid
 
   test "newFileSystem from string (backward compat)":
-    let fs = newFileSystem("file://" & getCurrentDir())
+    let fs = newFileSystem(fileUri(getCurrentDir()))
     check fs.isValid
 
   test "FileSystem with Uri roundtrip":
-    let uri = newUri("file://" & getCurrentDir())
+    let uri = newUri(fileUri(getCurrentDir()))
     let fs = newFileSystem(uri)
     let info = fs.getFileInfo(".")
     check info.isDir
