@@ -26,11 +26,27 @@ else:
   import ./sysdeps
   export sysdeps
 
+  # GLib's 64-bit types are `long` on Linux and macOS, where the bindings are
+  # generated, but `long long` on Windows, where `long` has only 32 bits.
+  # `nimble generate` makes the bindings use these two names.
+  when defined(windows):
+    type
+      clong64 = int
+      culong64 = uint
+  else:
+    type
+      clong64 = clong
+      culong64 = culong
+
   # Generated from the oldest supported headers (MinArrowGlib); bindings whose
   # signature changed since then live in compat.nim. After regenerating, delete
   # every function compat.nim declares from generated.nim.
   include "generated.nim"
   include "compat.nim"
+
+  static:
+    doAssert sizeof(gint64) == 8 and sizeof(guint64) == 8
+    doAssert sizeof(gsize) == sizeof(pointer)
 
   when not defined(nimsuggest):
     {.compile: "abi_check.c".}

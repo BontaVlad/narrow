@@ -27,6 +27,9 @@ task generate, "Generate bindings":
   # Futhark is required only for binding generation, not for normal use
   exec "nimble install -y futhark"
   exec "nim c --maxLoopIterationsVM=10000000000 -d:useFuthark -d:nodeclguards:true -d:exportall:true -r src/narrow.nim"
+  # Futhark writes GLib's 64-bit types as `long`, which has 32 bits on Windows.
+  # See clong64 in ffi.nim.
+  exec """perl -pi -e 's/^(  (?:gint64|gssize|gintptr|compiler_time_t)\* = clong) /${1}64 /; s/^(  (?:guint64|gsize|guintptr)\* = culong) /${1}64 /' src/narrow/core/generated.nim"""
 
 task format, "Recursively format all Nim files in a specific directory":
   let directory = "src"
