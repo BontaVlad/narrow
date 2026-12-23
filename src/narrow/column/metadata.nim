@@ -21,22 +21,26 @@ arcGObject:
     Schema* = object ## Metadata of a table: an ordered collection of `Field`s.
       handle*: ptr GArrowSchema
 
-proc newField*[T](name: string): Field =
+proc newField*[T](name: string, nullable = true): Field =
   ## Create a field with the given name and Nim type `T`.
   let gType = newGType(T)
-  let handle = garrow_field_new(name.cstring, gType.toPtr)
+  let handle = garrow_field_new_full(name.cstring, gType.toPtr, gboolean(nullable))
 
   result.handle = handle
 
 proc newField*(handle: ptr GArrowField): Field =
   result.handle = handle
 
-proc newField*(name: string, dataType: GADType): Field =
+proc newField*(name: string, dataType: GADType, nullable = true): Field =
   ## Create a field with the given name and Arrow data type.
-  let handle = garrow_field_new(name.cstring, dataType.handle)
+  let handle = garrow_field_new_full(name.cstring, dataType.handle, gboolean(nullable))
   if handle.isNil:
     raise newException(OperationError, "Failed to create field")
   result.handle = handle
+
+proc isNullable*(field: Field): bool =
+  ## Returns whether the field may contain null values.
+  garrow_field_is_nullable(field.handle).bool
 
 proc name*(field: Field): string =
   ## Returns the name of the field.

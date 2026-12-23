@@ -1,7 +1,7 @@
 import std/strutils, options
 import unittest2
 import testfixture
-import ../src/narrow/[core/ffi, compute/expressions, types/gtypes, column/primitive, tabular/table, tabular/batch, column/metadata, io/parquet]
+import ../src/narrow/[core/ffi, compute/expressions, compute/acero, types/gtypes, column/primitive, tabular/table, tabular/batch, column/metadata, io/parquet]
 
 suite "Datum - Construction and Basic Operations":
   test "Create Datum from Array and verify type checking":
@@ -630,3 +630,22 @@ suite "Push-Down Filtering":
     check simplified.isSatisfiable  # First branch can still be true
 
 
+
+suite "Expression - isIn":
+  test "filter table with isIn":
+    let schema = newSchema([newField[int32]("x")])
+    let table = newArrowTable(schema, newArray(@[1'i32, 2, 3, 4]))
+    let filtered = filterTable(table, isIn(col("x"), [2'i32, 4]))
+    check filtered.nRows == 2
+
+  test "filter table with isIn on strings":
+    let schema = newSchema([newField[string]("name")])
+    let table = newArrowTable(schema, newArray(@["a", "b", "c"]))
+    let filtered = filterTable(table, isIn(col("name"), ["b", "c"]))
+    check filtered.nRows == 2
+
+  test "filter table with empty isIn value set":
+    let schema = newSchema([newField[int32]("x")])
+    let table = newArrowTable(schema, newArray(@[1'i32, 2, 3]))
+    let filtered = filterTable(table, isIn(col("x"), newSeq[int32]()))
+    check filtered.nRows == 0

@@ -4,7 +4,7 @@
 ## the unit of streaming data in Arrow. `RecordBatchReader` provides streaming
 ## access, and `RecordBatchBuilder` constructs batches incrementally.
 
-import std/[macros, options, strformat]
+import std/[macros, options, sequtils, strformat, strutils]
 import ../core/[ffi, error, utils]
 import ../types/[gtypes, glist]
 import ../column/[primitive, metadata, buffer]
@@ -85,8 +85,56 @@ proc newRecordBatch*(arr: pointer, schema: Schema): RecordBatch =
 proc newRecordBatch*(handle: ptr GArrowRecordBatch): RecordBatch =
   result.handle = handle
 
+proc newRecordBatchFromColumns(
+    schema: Schema, columns: seq[ptr GArrowArray]
+): RecordBatch =
+  var glist = newGList[ptr GArrowArray]()
+  for column in columns:
+    glist.append(column)
+  let nRows =
+    if columns.len == 0:
+      0'u32
+    else:
+      garrow_array_get_length(columns[0]).guint32
+  result.handle = verify garrow_record_batch_new(schema.toPtr, nRows, glist.toPtr)
+
 macro newRecordBatch*(schema: Schema, arrays: varargs[typed]): RecordBatch =
   ## Create a record batch from a schema and arrays (one per field).
+  proc isSeqType(arr: NimNode): bool =
+    let t = arr.getTypeInst()
+    t.kind == nnkBracketExpr and t.len >= 2 and t[0].kind == nnkSym and
+      t[0].strVal == "seq"
+
+  proc isSimpleInput(arr: NimNode): bool =
+    let t = arr.getTypeInst()
+    t.kind == nnkBracketExpr and t.len >= 2 and t[0].kind == nnkSym and
+      t[0].strVal in ["seq", "Array"]
+
+  var allSimple = true
+  for arr in arrays:
+    if not isSimpleInput(arr):
+      allSimple = false
+
+  if not allSimple:
+    # Nested arrays have no column builder: hand their handles to Arrow directly.
+    var stmts = newStmtList()
+    let colsSym = genSym(nskVar, "columns")
+    let nCols = newLit(arrays.len)
+    stmts.add newVarStmt(colsSym, quote do: newSeq[ptr GArrowArray](`nCols`))
+    for i, arr in arrays:
+      let colSym = genSym(nskLet, "column" & $i)
+      let initExpr =
+        if isSeqType(arr):
+          newCall(bindSym"newArray", arr)
+        else:
+          arr
+      stmts.add newLetStmt(colSym, initExpr)
+      let ptrExpr = quote do:
+        cast[ptr GArrowArray](`colSym`.toPtr)
+      stmts.add newAssignment(newTree(nnkBracketExpr, colsSym, newLit(i)), ptrExpr)
+    stmts.add newCall(bindSym"newRecordBatchFromColumns", schema, colsSym)
+    return newBlockStmt(stmts)
+
   let builderSym = genSym(nskLet, "builder")
 
   var bodyStmts = newStmtList()
@@ -174,6 +222,8 @@ proc equalMetadata*(
 
 proc slice*(rb: RecordBatch, offset: int64, length: int64): RecordBatch =
   ## Returns a sub-batch covering `offset` to `offset + length`. Shares data with the original.
+  if offset notin 0'i64 .. rb.nRows.int64 or length < 0:
+    raise newException(IndexDefect, fmt"slice {offset}+{length} not in 0 .. {rb.nRows}")
   let handle = garrow_record_batch_slice(rb.toPtr, offset.gint64, length.gint64)
   result = newRecordBatch(handle)
 
@@ -332,16 +382,32 @@ proc isNull*(row: RecordBatchRow, idx: int): bool =
 proc isValid*(row: RecordBatchRow, idx: int): bool {.inline.} =
   result = not row.isNull(idx)
 
-proc `$`*(row: RecordBatchRow): string =
-  result = "Row " & $row.index & ": ["
-  for i in 0 ..< row.batch.nColumns:
+proc arrayCellString(arr: ptr GArrowArray): string =
+  let cstr = verify garrow_array_to_string(arr)
+  let s = $newGString(cstr, owned = true)
+  var lines = s.splitLines()
+  # Drop the opening "[" line and closing "]" line of the array string.
+  if lines.len >= 2:
+    lines = lines[1 ..< lines.len - 1]
+  result = lines.mapIt(it.strip()).join()
+
+proc rowToString*(index: int, columns: openArray[ptr GArrowArray]): string =
+  ## Formats one row from its one-element column arrays.
+  result = "Row " & $index & ": ["
+  for i, column in columns:
     if i > 0:
       result &= ", "
-    if row.isNull(i):
-      result &= "null"
-    else:
-      result &= "?"
+    result &= arrayCellString(column)
   result &= "]"
+
+proc `$`*(row: RecordBatchRow): string =
+  let one = row.batch.slice(row.index.int64, 1)
+  var cols = newSeq[ptr GArrowArray](one.nColumns)
+  for i in 0 ..< one.nColumns:
+    cols[i] = garrow_record_batch_get_column_data(one.toPtr, i.gint)
+  result = rowToString(row.index, cols)
+  for col in cols:
+    g_object_unref(col)
 
 iterator items*(rb: RecordBatch): RecordBatchRow =
   for i in 0 ..< rb.nRows:
@@ -350,4 +416,6 @@ iterator items*(rb: RecordBatch): RecordBatchRow =
 proc nNulls*(rb: RecordBatch): int64 =
   result = 0
   for i in 0 ..< rb.nColumns:
-    result += rb[i, int8].nNulls
+    let handle = garrow_record_batch_get_column_data(rb.toPtr, i.gint)
+    result += garrow_array_get_n_nulls(handle).int64
+    g_object_unref(handle)

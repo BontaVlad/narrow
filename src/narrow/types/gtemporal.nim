@@ -763,6 +763,9 @@ proc len*(t32a: Time32Array): int =
 proc len*(t64a: Time64Array): int =
   garrow_array_get_length(cast[ptr GArrowArray](t64a.handle))
 
+proc len*(d32a: Date32Array): int =
+  garrow_array_get_length(cast[ptr GArrowArray](d32a.handle))
+
 proc append*(tab: TimestampArrayBuilder, val: int64) =
   verify garrow_timestamp_array_builder_append_value(tab.handle, val)
 
@@ -1005,8 +1008,27 @@ proc `$`*(ta: TimestampArray): string =
   let cStr = verify garrow_array_to_string(cast[ptr GArrowArray](ta.handle))
   result = $newGString(cStr, owned = true)
 
+proc isNull*(t64a: Time64Array, idx: int): bool =
+  if idx < 0 or idx >= t64a.len:
+    raise newException(IndexDefect, "Index out of bounds")
+  garrow_array_is_null(cast[ptr GArrowArray](t64a.handle), idx) != 0
+
+proc isNull*(t32a: Time32Array, idx: int): bool =
+  if idx < 0 or idx >= t32a.len:
+    raise newException(IndexDefect, "Index out of bounds")
+  garrow_array_is_null(cast[ptr GArrowArray](t32a.handle), idx) != 0
+
+proc isNull*(d32a: Date32Array, idx: int): bool =
+  if idx < 0 or idx >= d32a.len:
+    raise newException(IndexDefect, "Index out of bounds")
+  garrow_array_is_null(cast[ptr GArrowArray](d32a.handle), idx) != 0
+
 proc `$`*(d32a: Date32Array): string =
   let cStr = verify garrow_array_to_string(cast[ptr GArrowArray](d32a.handle))
+  result = $newGString(cStr, owned = true)
+
+proc `$`*(t32a: Time32Array): string =
+  let cStr = verify garrow_array_to_string(cast[ptr GArrowArray](t32a.handle))
   result = $newGString(cStr, owned = true)
 
 # DurationArray operations
@@ -1077,8 +1099,7 @@ proc toMicros*(t: Time64): float =
   float(t.value) / 1000.0
 
 proc `$`*(t: Time64): string =
-  let micros = t.value
-  let millis = micros div 1000
+  let millis = t.value div 1_000_000
   result = $millis
   result.add(" ms")
 

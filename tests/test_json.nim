@@ -74,6 +74,35 @@ suite "JSON Reader":
     options.unexpectedFieldBehavior = Error
     check options.unexpectedFieldBehavior == Error
 
+  test "schema overrides inferred JSON column types":
+    let uri = getCurrentDir() & "/tests/fixtures/simple.json"
+    let schema = newSchema(
+      [
+        newField[int32]("id"),
+        newField[string]("name"),
+        newField[int32]("age"),
+        newField[bool]("active"),
+      ]
+    )
+
+    var options = newJsonReadOptions()
+    options.schema = schema
+    let table = readJSON(uri, options)
+    check table.nRows == 3
+    check table.schema.getFieldByName("id").dataType.isCompatible(int32)
+    check table.schema.getFieldByName("age").dataType.isCompatible(int32)
+    check table.schema.getFieldByName("name").dataType.isCompatible(string)
+    check table.schema.getFieldByName("active").dataType.isCompatible(bool)
+
+    let fromCtor = readJSON(uri, newJsonReadOptions(schema = schema))
+    check fromCtor.schema.getFieldByName("id").dataType.isCompatible(int32)
+    check fromCtor.schema.getFieldByName("age").dataType.isCompatible(int32)
+
+    # Copying options keeps the schema alive exactly once.
+    let copied = options
+    let fromCopy = readJSON(uri, copied)
+    check fromCopy.schema.getFieldByName("id").dataType.isCompatible(int32)
+
   test "readJSON with absolute path":
     let uri = getCurrentDir() & "/tests/fixtures/simple.json"
     let table = readJSON(uri)

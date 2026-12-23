@@ -67,9 +67,11 @@ proc `=copy`*[T](dest: var Array[T], src: Array[T]) =
     if not isNil(dest.handle):
       discard g_object_ref(dest.handle)
 
-proc toUntyped*[T: ArrowValue](arr: Array[T]): Array =
-  ## Convert a typed Array to untyped.
+proc toUntyped*[T: ArrowValue](arr: Array[T]): Array[Untyped] =
+  ## Convert a typed Array to untyped, sharing the same handle with its own reference.
   result.handle = arr.handle
+  if not isNil(result.handle):
+    discard g_object_ref(result.handle)
 
 proc dataType*(arr: Array): GADType =
   ## Returns the logical data type of the array.
@@ -840,11 +842,15 @@ proc getChunks*[T](chunkedArray: ChunkedArray[T]): ptr GList =
 
 proc slice*(chunkedArray: ChunkedArray, offset: uint64, length: uint64): ChunkedArray =
   ## Returns a zero-copy slice of the chunked array starting at `offset` with the given `length`.
+  if offset > chunkedArray.len.uint64:
+    raise newException(IndexDefect, fmt"slice offset {offset} not in 0 .. {chunkedArray.len}")
   let handle =
     garrow_chunked_array_slice(chunkedArray.toPtr, offset.guint64, length.guint64)
   result = ChunkedArray(handle: handle)
 
 proc slice*(chunkedArray: ChunkedArray, slice: HSlice[int, int]): ChunkedArray =
+  if slice.a < 0 or slice.b < slice.a - 1:
+    raise newException(IndexDefect, fmt"invalid slice {slice.a} .. {slice.b}")
   let start = uint64(slice.a)
   let length = uint64(slice.b - slice.a + 1)
   result = chunkedArray.slice(start, length)

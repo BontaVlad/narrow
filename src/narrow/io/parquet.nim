@@ -3,7 +3,7 @@
 ## Parquet is a columnar storage format with efficient compression and
 ## encoding. Use `readTable`/`writeTable` for simple cases, or `FileReader`/
 ## `FileWriter` for fine-grained control over row groups and columns.
-import std/[options, sequtils, sets]
+import std/[options, sequtils, sets, strutils]
 import ../core/[ffi, error, utils]
 import ../types/[gtypes]
 import ./filesystem
@@ -85,9 +85,16 @@ proc newFileReader*(sis: SeekableInputStream): FileReader =
   ## Creates a Parquet file reader from a seekable input stream.
   result.handle = verify gparquet_arrow_file_reader_new_arrow(sis.toPtr)
 
+proc localPath(uri: string): string =
+  # parquet-glib opens local paths only and doesn't decode `file://` URIs.
+  if uri.startsWith("file://"):
+    resolveUri(uri).path
+  else:
+    uri
+
 proc newFileReader*(uri: string): FileReader =
-  ## Creates a Parquet file reader from a file URI.
-  result.handle = verify gparquet_arrow_file_reader_new_path(uri)
+  ## Creates a Parquet file reader from a local path or `file://` URI.
+  result.handle = verify gparquet_arrow_file_reader_new_path(localPath(uri).cstring)
 
 proc schema*(pfr: FileReader): Schema =
   let handle = verify gparquet_arrow_file_reader_get_schema(pfr.toPtr)
@@ -146,9 +153,10 @@ proc metadata*(reader: FileReader): FileMetadata =
   #   discard g_object_ref(handle)
 
 proc newFileWriter*(uri: string, schema: Schema, wp: WriterProperties): FileWriter =
-  ## Creates a Parquet file writer writing to a file URI.
-  result.handle =
-    verify gparquet_arrow_file_writer_new_path(schema.toPtr, uri.cstring, wp.toPtr)
+  ## Creates a Parquet file writer for a local path or `file://` URI.
+  result.handle = verify gparquet_arrow_file_writer_new_path(
+    schema.toPtr, localPath(uri).cstring, wp.toPtr
+  )
 
 proc newFileWriter*(
     snk: OutputStream, schema: Schema, wp: WriterProperties
@@ -204,24 +212,42 @@ func dataPageSize*(wp: WriterProperties): int64 {.inline.} =
 proc `dataPageSize=`*(wp: var WriterProperties, size: int64) =
   gparquet_writer_properties_set_data_page_size(wp.handle, size)
 
+# An empty path means "all columns" in parquet-glib, encoded as a NULL path.
+func pathPtr(path: string): cstring {.inline.} =
+  if path.len == 0:
+    nil
+  else:
+    path.cstring
+
 proc setCompression*(
     wp: WriterProperties, path: string, compression: GArrowCompressionType
 ) =
-  ## Sets the compression codec for a specific column.
-  gparquet_writer_properties_set_compression(wp.handle, compression, path.cstring)
+  ## Sets the compression codec for a specific column, or for all columns when
+  ## `path` is empty.
+  gparquet_writer_properties_set_compression(
+    wp.handle, compression, pathPtr(path)
+  )
 
 func compression*(
     wp: WriterProperties, path: string
 ): GArrowCompressionType {.inline.} =
+  ## Gets the compression codec for a column, or the default when `path` is
+  ## empty. The C getter rejects NULL, so pass the empty string through.
   gparquet_writer_properties_get_compression_path(wp.handle, path.cstring)
 
 proc enableDictionary*(wp: WriterProperties, path: string) =
-  gparquet_writer_properties_enable_dictionary(wp.handle, path.cstring)
+  ## Enables dictionary encoding for a column, or all columns when `path` is
+  ## empty.
+  gparquet_writer_properties_enable_dictionary(wp.handle, pathPtr(path))
 
 proc disableDictionary*(wp: WriterProperties, path: string) =
-  gparquet_writer_properties_disable_dictionary(wp.handle, path.cstring)
+  ## Disables dictionary encoding for a column, or all columns when `path` is
+  ## empty.
+  gparquet_writer_properties_disable_dictionary(wp.handle, pathPtr(path))
 
 func isDictionaryEnabled*(wp: WriterProperties, path: string): bool {.inline.} =
+  ## Checks dictionary encoding for a column, or the default when `path` is
+  ## empty. The C getter rejects NULL, so pass the empty string through.
   gparquet_writer_properties_is_dictionary_enabled(wp.handle, path.cstring) == 1
 
 proc newColumnChunkMetadata*(

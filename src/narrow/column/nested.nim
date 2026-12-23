@@ -272,22 +272,29 @@ proc len*[K, V](arr: MapArray[K, V]): int =
 
 proc keys*[K, V](arr: MapArray[K, V]): Array[K] =
   let handle = garrow_map_array_get_keys(arr.handle)
-  discard g_object_ref(handle)
   newArray[K](handle)
 
 proc items*[K, V](arr: MapArray[K, V]): Array[V] =
   let handle = garrow_map_array_get_items(arr.handle)
-  discard g_object_ref(handle)
   newArray[V](handle)
+
+proc rowSlice[K, V](arr: MapArray[K, V], i: int): (Array[K], Array[V]) =
+  # GArrowMapArray derives from GArrowListArray; its per-row offsets index
+  # into the flattened keys/items arrays.
+  let listHandle = cast[ptr GArrowListArray](arr.handle)
+  let start = garrow_list_array_get_value_offset(listHandle, i.gint64)
+  let length = garrow_list_array_get_value_length(listHandle, i.gint64)
+  let allKeys = arr.keys
+  let allItems = arr.items
+  let kHandle = garrow_array_slice(allKeys.toPtr, start.gint64, length.gint64)
+  let vHandle = garrow_array_slice(allItems.toPtr, start.gint64, length.gint64)
+  result = (newArray[K](kHandle), newArray[V](vHandle))
 
 proc `[]`*[K, V](arr: MapArray[K, V], i: int): (Array[K], Array[V]) =
   ## Get the key-value arrays for the map at index i
   if i < 0 or i >= arr.len:
     raise newException(IndexDefect, "Index out of bounds")
-
-  let allKeys = arr.keys
-  let allItems = arr.items
-  result = (allKeys, allItems)
+  result = arr.rowSlice(i)
 
 proc isNull*[K, V](arr: MapArray[K, V], i: int): bool =
   ## Check if map at index i is null
@@ -312,13 +319,15 @@ proc tryGet*[K, V](arr: MapArray[K, V], i: int): Option[MapEntry[K, V]] =
   ## Safely get a map entry at index i
   if i < 0 or i >= arr.len or arr.isNull(i):
     return none(MapEntry[K, V])
-  result = some(MapEntry[K, V](keys: arr.keys, values: arr.items))
+  let (keys, values) = arr.rowSlice(i)
+  result = some(MapEntry[K, V](keys: keys, values: values))
 
 iterator items*[K, V](arr: MapArray[K, V]): MapEntry[K, V] =
   ## Iterate over all map entries
   for i in 0 ..< arr.len:
     if not arr.isNull(i):
-      yield MapEntry[K, V](keys: arr.keys, values: arr.items)
+      let (keys, values) = arr.rowSlice(i)
+      yield MapEntry[K, V](keys: keys, values: values)
 
 proc `==`*[K, V](a, b: MapArray[K, V]): bool =
   ## Check equality of two map arrays
@@ -332,7 +341,8 @@ proc toSeq*[K, V](arr: MapArray[K, V]): seq[MapEntry[K, V]] =
   var idx = 0
   for i in 0 ..< arr.len:
     if not arr.isNull(i):
-      result[idx] = MapEntry[K, V](keys: arr.keys, values: arr.items)
+      let (keys, values) = arr.rowSlice(i)
+      result[idx] = MapEntry[K, V](keys: keys, values: values)
       idx += 1
   result.setLen(idx)
 

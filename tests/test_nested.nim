@@ -1,6 +1,6 @@
 import unittest2
 import std/[options, strutils]
-import ../src/narrow/[column/primitive, column/nested, column/metadata]
+import ../src/narrow/[core/ffi, column/primitive, column/nested, column/metadata]
 
 # ============================================================================
 # ListArray
@@ -305,6 +305,83 @@ suite "MapArray - Null Handling":
     check arr.isValid(0)
     check arr.isValid(1)
     check arr.nNulls == 0
+
+  test "per-row entries across rows of different sizes, empty and null":
+    var builder = newMapArrayBuilder[string, int32]()
+    var kb = builder.keyBuilder()
+    var ib = builder.itemBuilder()
+
+    builder.append()
+    kb.append("a")
+    ib.append(1'i32)
+    kb.append("b")
+    ib.append(2'i32)
+
+    builder.append()
+    kb.append("c")
+    ib.append(3'i32)
+
+    builder.append()  # empty map
+
+    builder.appendNull()
+
+    let arr = builder.finish()
+    check arr.len == 4
+    check arr.isNull(3)
+    check not arr.isNull(2)
+
+    let row0 = arr[0]
+    check row0[0].len == 2
+    check row0[1].len == 2
+    check row0[0][0] == "a"
+    check row0[1][0] == 1'i32
+    check row0[0][1] == "b"
+    check row0[1][1] == 2'i32
+
+    let row1 = arr[1]
+    check row1[0].len == 1
+    check row1[1].len == 1
+    check row1[0][0] == "c"
+    check row1[1][0] == 3'i32
+
+    let row2 = arr[2]
+    check row2[0].len == 0
+    check row2[1].len == 0
+
+    check arr.tryGet(3).isNone
+    let e0 = arr.tryGet(0).get()
+    check e0.keys.len == 2
+    check e0.values[1] == 2'i32
+    let e1 = arr.tryGet(1).get()
+    check e1.keys.len == 1
+    check e1.keys[0] == "c"
+
+    var sizes: seq[int] = @[]
+    for entry in arr:
+      sizes.add(entry.keys.len)
+      check entry.keys.len == entry.values.len
+    check sizes == @[2, 1, 0]
+
+    check arr.toSeq.len == 3
+    check arr.toSeq[1].keys.len == 1
+
+    # A sliced MapArray still resolves its rows.
+    let slicedHandle = garrow_array_slice(
+      cast[ptr GArrowArray](arr.toPtr), 1'i64, 3'i64
+    )
+    let sliced = newMapArray[string, int32](
+      cast[ptr GArrowMapArray](slicedHandle)
+    )
+    check sliced.len == 3
+    let s0 = sliced[0]
+    check s0[0].len == 1
+    check s0[0][0] == "c"
+    check s0[1][0] == 3'i32
+    let s1 = sliced[1]
+    check s1[0].len == 0
+    check s1[1].len == 0
+    check not sliced.isNull(0)
+    check sliced.isNull(2)
 
   test "tryGet valid and out of bounds":
     let offsets = newArray(@[0'i32, 1])

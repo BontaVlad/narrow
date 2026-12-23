@@ -6,6 +6,7 @@
 import ../core/[ffi, error, utils]
 import ../types/[gtypes, glist]
 import ./expressions
+import ./functions_options
 
 arcGObject:
   type
@@ -24,6 +25,7 @@ arcGObject:
 
 proc find*(name: string): Function =
   ## Look up a compute function by name; raises `ValueError` if not found.
+  ensureComputeInitialized()
   let handle = garrow_function_find(name.cstring)
   if handle.isNil:
     raise newException(ValueError, "Function not found: " & name)
@@ -82,6 +84,12 @@ proc optionsType*(fn: Function): GType =
 # ============================================================================
 # Function Execution
 # ============================================================================
+
+proc toFunctionOptions*(options: SetLookupOptions): FunctionOptions =
+  ## Convert SetLookupOptions to FunctionOptions for use with ``call("is_in", ...)``.
+  result.handle = cast[ptr GArrowFunctionOptions](options.handle)
+  if not isNil(result.handle):
+    discard g_object_ref(result.handle)
 
 proc execute*(
     fn: Function,

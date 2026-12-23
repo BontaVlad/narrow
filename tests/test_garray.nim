@@ -1,4 +1,4 @@
-import std/options
+import std/[options, strutils]
 import unittest2
 import ../src/narrow/[core/ffi, column/primitive, types/gtypes, column/buffer]
 
@@ -928,3 +928,20 @@ suite "Array - nNulls":
     builder.appendNull()
     let arr = builder.finish()
     check arr.nNulls == 2
+
+suite "Array - toUntyped":
+  test "toUntyped shares data with its own reference":
+    let untyped =
+      block:
+        let arr = newArray(@[1'i32, 2, 3])
+        arr.toUntyped()
+    check untyped.len == 3
+    check "1" in $untyped
+
+  test "toUntyped keeps array alive after source is freed":
+    var untyped: Array[Untyped]
+    block:
+      let arr = newArray(@["a", "b"])
+      untyped = arr.toUntyped()
+    check untyped.len == 2
+    check "a" in $untyped

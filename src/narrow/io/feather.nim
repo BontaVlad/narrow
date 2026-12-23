@@ -147,18 +147,31 @@ proc readNames*(reader: FeatherReader, names: openArray[string]): ArrowTable =
 # FeatherWriteProperties - Properties
 # ============================================================================
 
+# The GObject property is passed straight to Arrow C++'s Compression::type,
+# where 6 is LZ4_FRAME while GArrowCompressionType calls 6 LZO and LZ4 is 5.
+const FeatherLz4Frame = cint(6)
+
 proc `compression=`*(
     props: FeatherWriteProperties, compression: GArrowCompressionType
 ) =
-  ## Set the compression type for writing Feather files
-  ## Only UNCOMPRESSED, LZ4, and ZSTD are supported by Feather format
-  g_object_set(props.handle, "compression", compression.cint, nil)
+  ## Set the compression type for writing Feather files.
+  ## Supports UNCOMPRESSED, LZ4 (stored as Arrow's LZ4_FRAME), and ZSTD.
+  let value =
+    if compression == GARROW_COMPRESSION_TYPE_LZ4:
+      FeatherLz4Frame
+    else:
+      compression.cint
+  g_object_set(props.handle, "compression", value, nil)
 
 proc compression*(props: FeatherWriteProperties): GArrowCompressionType =
-  ## Get the current compression type
+  ## Get the current compression type.
   var value: cint
   g_object_get(props.handle, "compression", addr value, nil)
-  result = value.GArrowCompressionType
+  result =
+    if value == FeatherLz4Frame:
+      GARROW_COMPRESSION_TYPE_LZ4
+    else:
+      value.GArrowCompressionType
 
 # ============================================================================
 # FeatherWriteProperties - Constructors
@@ -178,33 +191,33 @@ proc newFeatherWriteProperties*(): FeatherWriteProperties =
 
 proc readFeatherFile*(uri: string): ArrowTable =
   ## Read an entire Feather file into a table
-  let fs = newFileSystem(uri)
-  let reader = newFeatherReader(fs, uri)
+  let (fs, path) = resolveUri(uri)
+  let reader = newFeatherReader(fs, path)
   result = reader.read()
 
 proc readFeatherFile*(uri: string, columns: openArray[string]): ArrowTable =
   ## Read specific columns from a Feather file
   ## Raises KeyError if any column name does not exist
-  let fs = newFileSystem(uri)
-  let reader = newFeatherReader(fs, uri)
+  let (fs, path) = resolveUri(uri)
+  let reader = newFeatherReader(fs, path)
   result = reader.readNames(columns)
 
 proc readFeatherFile*(uri: string, columnIndices: openArray[int]): ArrowTable =
   ## Read specific columns by index from a Feather file
-  let fs = newFileSystem(uri)
-  let reader = newFeatherReader(fs, uri)
+  let (fs, path) = resolveUri(uri)
+  let reader = newFeatherReader(fs, path)
   result = reader.readIndices(columnIndices)
 
 proc writeFeatherFile*(uri: string, table: ArrowTable) =
   ## Write a table to a Feather file
   ## Uses default compression (LZ4 if available, otherwise uncompressed)
-  let fs = newFileSystem(uri)
-  let stream = fs.openOutputStream(uri)
+  let (fs, path) = resolveUri(uri)
+  let stream = fs.openOutputStream(path)
   let props = newFeatherWriteProperties()
   verify garrow_table_write_as_feather(table.toPtr, stream.handle, props.handle)
 
 proc writeFeatherFile*(uri: string, table: ArrowTable, props: FeatherWriteProperties) =
   ## Write a table to a Feather file with custom write properties
-  let fs = newFileSystem(uri)
-  let stream = fs.openOutputStream(uri)
+  let (fs, path) = resolveUri(uri)
+  let stream = fs.openOutputStream(path)
   verify garrow_table_write_as_feather(table.toPtr, stream.handle, props.handle)

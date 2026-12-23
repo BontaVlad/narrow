@@ -1,6 +1,6 @@
 import std/[strutils]
 import unittest2
-import ../src/narrow/[tabular/table, types/gtypes, column/primitive, column/primitive, column/metadata, tabular/batch, compute/acero]
+import ../src/narrow/[core/ffi, tabular/table, types/gtypes, column/primitive, column/primitive, column/metadata, column/nested, column/union, column/dictionary, tabular/batch, compute/acero]
 
 suite "ArrowTable Construction Tests":
 
@@ -392,3 +392,99 @@ suite "RecordBatchReader - batches iterator":
 
     plan.start()
     plan.wait()
+
+proc fieldFor[T](name: string, arr: T): Field =
+  let dt = garrow_array_get_value_data_type(cast[ptr GArrowArray](arr.toPtr))
+  newField(name, newGType(dt))
+
+proc sampleListArray(): nested.ListArray[int32] =
+  var b = newListArrayBuilder[int32]()
+  var vb = b.valueBuilder()
+  b.append()
+  vb.append(1'i32)
+  vb.append(2)
+  b.append()
+  vb.append(3'i32)
+  b.finish()
+
+suite "ArrowTable Row String Representation":
+  test "TableRow $ formats typed values and nulls":
+    let schema = newSchema([
+      newField[int32]("id"),
+      newField[string]("name"),
+      newField[string]("note")
+    ])
+    let ids = newArray(@[1'i32, 2])
+    let names = newArray(@["alice", "bob"])
+    var notes = newArrayBuilder[string]()
+    notes.appendNull()
+    notes.append("x")
+    let table = newArrowTable(schema, ids, names, notes.finish())
+    check $TableRow(table: table, index: 0) == "Row 0: [1, \"alice\", null]"
+    check $TableRow(table: table, index: 1) == "Row 1: [2, \"bob\", \"x\"]"
+
+suite "ArrowTable Nested Arrays":
+  test "newArrowTable from mixed nested and plain arrays":
+    let listArr = sampleListArray()
+    let mapArr = newMapArray(
+      newArray(@[0'i32, 1, 2]), newArray(@["k1", "k2"]), newArray(@[1'i32, 2]))
+    let structType = newStruct(@[newField[int32]("a"), newField[string]("b")])
+    let structField1 = newArray(@[1'i32, 2])
+    let structField2 = newArray(@["x", "y"])
+    let structArr = newStructArray(
+      structType, structField1.toPtr, structField2.toPtr)
+    let uf1 = newField[int32]("a")
+    let uf2 = newField[string]("b")
+    var codes = [0'i8, 1]
+    let udt =
+      newSparseUnionDataType([uf1.toPtr, uf2.toPtr], addr codes[0], codes.len)
+    let typeIds = newArray(@[0'i8, 1])
+    let ua = newArray(@[10'i32, 20])
+    let ub = newArray(@["x", "y"])
+    let unionArr = newSparseUnionArray(
+      udt, cast[ptr GArrowInt8Array](typeIds.toPtr), [ua.toPtr, ub.toPtr])
+    let dictType = newDictionaryDataType(newGType(int32), newGType(string))
+    let dictIndices = newArray(@[0'i32, 1])
+    let dictValues = newArray(@["p", "q"])
+    let dictArr = newDictionaryArray(dictType, dictIndices, dictValues)
+    let ids = newArray(@[1'i32, 2])
+    let schema = newSchema([
+      fieldFor("list", listArr),
+      fieldFor("map", mapArr),
+      fieldFor("struct", structArr),
+      fieldFor("union", unionArr),
+      fieldFor("dict", dictArr),
+      fieldFor("ids", ids)
+    ])
+    let table =
+      newArrowTable(schema, listArr, mapArr, structArr, unionArr, dictArr, ids)
+    check table.nColumns == 6
+    check table.nRows == 2
+    check table["ids", int32][0] == 1'i32
+    check table["ids", int32][1] == 2'i32
+
+  test "second table from the same arrays after the first is freed":
+    let listArr = sampleListArray()
+    let dictType = newDictionaryDataType(newGType(int32), newGType(string))
+    let dictIndices = newArray(@[0'i32, 1])
+    let dictValues = newArray(@["p", "q"])
+    let dictArr = newDictionaryArray(dictType, dictIndices, dictValues)
+    let schema = newSchema([fieldFor("list", listArr), fieldFor("dict", dictArr)])
+    block:
+      let first = newArrowTable(schema, listArr, dictArr)
+      check first.nRows == 2
+    let second = newArrowTable(schema, listArr, dictArr)
+    check second.nColumns == 2
+    check second.nRows == 2
+
+suite "ArrowTable Slice Bounds":
+  test "slice outside the table raises instead of aborting":
+    let table = newArrowTable(@[(id: 1'i32, s: "a"), (id: 2'i32, s: "b")])
+    check table.slice(1, 5).nRows == 1
+    check table.slice(2, 1).nRows == 0
+    expect(IndexDefect): discard table.slice(3, 1)
+    expect(IndexDefect): discard table.slice(-1, 1)
+    expect(IndexDefect): discard table.slice(0, -1)
+    expect(IndexDefect): discard $TableRow(table: table, index: 7)
+    expect(IndexDefect): discard table["id", int32].slice(3'u64, 1'u64)
+    expect(IndexDefect): discard table["id", int32].slice(-1 .. 0)

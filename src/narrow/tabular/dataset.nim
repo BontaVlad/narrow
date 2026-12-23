@@ -286,8 +286,12 @@ proc newDirectoryPartitioning*(schema: Schema): DirectoryPartitioning =
     schema.toPtr, nil, nil
   ))
 
+const defaultNullFallback = "__HIVE_DEFAULT_PARTITION__"
+
 proc newHivePartitioningOptions*(): HivePartitioningOptions =
   result.handle = gadataset_hive_partitioning_options_new()
+  # Arrow C++ expects a non-NULL fallback; the GObject property starts unset.
+  g_object_set(result.handle, "null-fallback", defaultNullFallback.cstring, nil)
 
 proc newHivePartitioning*(schema: Schema): HivePartitioning =
   ## Creates Hive-style partitioning.
@@ -335,7 +339,9 @@ proc nullFallback*(opts: HivePartitioningOptions): string =
 
 proc `nullFallback=`*(opts: var HivePartitioningOptions, fallback: string) =
   ## Sets the fallback string for null values in Hive partitioning
-  g_object_set(opts.toPtr, "null-fallback", fallback.cstring, nil)
+  # An empty string would leave Arrow's C++ std::string NULL; use the default.
+  let value = if fallback.len == 0: defaultNullFallback else: fallback
+  g_object_set(opts.toPtr, "null-fallback", value.cstring, nil)
 
 proc segmentEncoding*(opts: HivePartitioningOptions): SegmentEncoding =
   ## Gets the segment encoding (inherited from KeyValuePartitioningOptions)
@@ -538,12 +544,22 @@ proc partitioning*(ds: Dataset): Partitioning =
   if partPtr != nil:
     result.handle = partPtr
 
-proc newDataset*(path: string, formatType: FileFormatTp = Parquet): Dataset =
+proc `partitioning=`*(factory: var FileSystemDatasetFactory, part: Partitioning) =
+  ## Sets the partitioning scheme used when discovering the dataset
+  g_object_set(factory.toPtr, "partitioning", part.handle, nil)
+
+proc newDataset*(
+    path: string,
+    formatType: FileFormatTp = Parquet,
+    partitioning: Partitioning = Partitioning(),
+): Dataset =
   let fmt = newFileFormat(formatType)
-  let fs = newFileSystem(path)
+  let (fs, fsPath) = resolveUri(path)
   var factory = newFileSystemDatasetFactory(fmt)
+  if partitioning.handle != nil:
+    factory.partitioning = partitioning
   # Capture specific type first, then upcast to base Dataset type
-  var ds = factory.setFileSystem(fs).addPath(path).finish()
+  var ds = factory.setFileSystem(fs).addPath(fsPath).finish()
   result.handle = cast[ptr GADatasetDataset](ds.handle)
   ds.handle = nil
 
