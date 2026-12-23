@@ -25,7 +25,7 @@ Narrow wraps the Apache Arrow GLib C API to provide Nim with:
 ## Documentation
 
 - [API docs](https://bontavlad.github.io/narrow/) — generated from source
-- [Cookbook](https://bontavlad.github.io/narrow/cookbook/htmldocs/) — runnable recipes for common tasks
+- [Cookbook](https://bontavlad.github.io/narrow/cookbook/cookbook.html) — task-oriented recipes; every snippet runs when the book is built
 
 ## Requirements
 
@@ -218,6 +218,18 @@ Or with nimble:
 
 ```bash
 LSAN_OPTIONS="suppressions=lsan.supp:print_suppressions=0" nimble test -d:useSanitizers
+```
+
+### Building the Cookbook
+
+The [cookbook](docs/cookbook/book) is a [nimibook](https://github.com/pietroppeter/nimibook).
+Building it compiles and runs every snippet, so a broken recipe fails the build.
+It needs nimibook and, on Linux, PCRE1 (`libpcre3` on Ubuntu, `pcre` on Arch):
+
+```bash
+nimble install -y nimibook
+just cookbook                        # whole book, into docs/cookbook/cookbook.html
+just cookbook-page files/csv_files   # only the pages you are editing
 ```
 
 ### Generating Bindings

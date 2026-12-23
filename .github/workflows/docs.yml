@@ -15,36 +15,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  docs:
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  # Built on macOS: Homebrew ships a current apache-arrow-glib and GLib, while
+  # Ubuntu runners lack the GLib 2.86 that narrow needs (see tests.yml).
+  build:
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Apache Arrow repository
+      - name: Install Arrow GLib and PCRE
         run: |
-          wget https://apache.jfrog.io/artifactory/arrow/$(lsb_release --id --short | tr 'A-Z' 'a-z')/apache-arrow-apt-source-latest-$(lsb_release --codename --short).deb
-          sudo apt-get install -y ./apache-arrow-apt-source-latest-$(lsb_release --codename --short).deb
-          sudo apt-get update
-
-      - name: Cache apt packages
-        uses: awalsh128/cache-apt-pkgs-action@latest
-        with:
-          packages: clang libclang-dev libarrow-glib-dev libarrow-dataset-glib-dev libparquet-glib-dev libglib2.0-dev pkg-config
-          version: 1.0
-
-      - name: Cache Nim
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/nimdir
-            ~/.nimble
-            ~/.cache/nim
-          key: ${{ runner.os }}-nim-docs-${{ hashFiles('*.nimble') }}
-          restore-keys: |
-            ${{ runner.os }}-nim-docs-
+          brew install apache-arrow-glib pkg-config pcre
+          echo "PKG_CONFIG_PATH=$(brew --prefix libffi)/lib/pkgconfig" >> "$GITHUB_ENV"
+          # nimib loads libpcre at runtime; Homebrew's lib dir is not on the
+          # default dyld search path on Apple Silicon.
+          echo "DYLD_FALLBACK_LIBRARY_PATH=$(brew --prefix)/lib:/usr/local/lib:/usr/lib" >> "$GITHUB_ENV"
 
       - uses: iffy/install-nim@v5
         with:
@@ -55,7 +39,12 @@ jobs:
       - uses: extractions/setup-just@v2
 
       - name: Install Nim dependencies
-        run: nimble install -y
+        run: |
+          nimble install -y
+          nimble install -y nimibook
+
+      - name: Build cookbook (runs every snippet)
+        run: just cookbook
 
       - name: Generate API docs
         run: |
@@ -63,14 +52,9 @@ jobs:
           mv docs/theindex.html docs/index.html
           touch docs/.nojekyll
 
-      - name: Generate cookbook
-        run: just cookbook-ci
-
       - name: Link cookbook from API docs index
         run: |
-          if [ -f docs/index.html ]; then
-            sed -i 's#</body>#<p><a href="cookbook/htmldocs/index.html">Cookbook</a></p></body>#' docs/index.html
-          fi
+          perl -pi -e 's#</body>#<p><a href="cookbook/cookbook.html">Cookbook</a></p></body>#' docs/index.html
 
       - uses: actions/configure-pages@v4
 
@@ -78,7 +62,14 @@ jobs:
         with:
           path: docs
 
+  deploy:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
         uses: actions/deploy-pages@v4
