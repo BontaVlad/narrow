@@ -98,8 +98,9 @@ nbText: """
 
 `openCompressedOutputStream` and `openCompressedInputStream` wrap a file
 stream with compression. The codec comes from the path extension, so `.gz`
-means gzip and you write and read plain text through the stream. Keep each
-stream in its own scope, as with `with`, before opening the other end.
+means gzip and you write and read plain text through the stream. `with`
+closes the stream at the end of its block; without it, call `close` before
+reading the file.
 """
 
 nbCodeInBlock:

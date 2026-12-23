@@ -164,8 +164,10 @@ nbCodeInBlock:
 nbText: """
 ## Compress a Feather file with ZSTD
 
-narrow can write Feather files uncompressed or with ZSTD; other codecs raise
-`OperationError`. Set `compression` on `FeatherWriteProperties` and pass the properties when writing; check the
+Feather files use LZ4 by default. ZSTD makes smaller files, and
+`GARROW_COMPRESSION_TYPE_UNCOMPRESSED` turns compression off; other codecs
+raise `OperationError`. Set `compression` on `FeatherWriteProperties` and pass
+the properties when writing; check the
 codec name with `newCodec(...).name`.
 """
 

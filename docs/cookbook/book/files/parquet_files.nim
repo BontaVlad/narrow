@@ -126,8 +126,8 @@ nbText: """
 ## Compress a file
 
 Create `WriterProperties`, set a codec per column path, and pass it as `wp`
-to `writeTable`. Compression is off by default. An empty path does not set a
-default for all columns; set each column name you want compressed.
+to `writeTable`. Compression is off by default. An empty column path sets the
+codec for all columns.
 """
 
 nbCodeInBlock:

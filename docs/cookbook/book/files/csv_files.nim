@@ -35,9 +35,10 @@ nbCodeInBlock:
 nbText: """
 ## Write a CSV file
 
-`writeCsv(path, table)` writes a header row and then the data. Fields that
-contain the delimiter, a quote or a newline are wrapped in double quotes, and
-inner quotes are doubled.
+`writeCsv(path, table)` writes a header row and then the data. Strings and
+the header are wrapped in double quotes, inner quotes are doubled, and numbers,
+dates and booleans stay bare. `quoting = cqNone` leaves the values without
+quotes and raises `OperationError` for one that needs them.
 """
 
 nbCodeInBlock:
@@ -47,6 +48,47 @@ nbCodeInBlock:
     newArray(@["ada", "linus, jr"]))
   writeCsv(dir / "people.csv", table)
   echo readFile(dir / "people.csv")
+
+nbText: """
+## Write nulls
+
+A null becomes an empty field without quotes, so it differs from an empty
+string, which is written as `""`. Set `nullString` to write a marker instead.
+Do that for a table with one column: there a null is an empty line, and
+`readCSV` skips empty lines by default.
+"""
+
+nbCodeInBlock:
+  let schema = newSchema([newField[int32]("id"), newField[string]("note")])
+  let table = newArrowTable(schema,
+    newArray(@[1'i32, 2, 3], @[false, true, false]),
+    newArray(@["ok", "", ""], @[false, false, true]))
+  writeCsv(dir / "nulls.csv", table)
+  echo readFile(dir / "nulls.csv")
+  writeCsv(dir / "nulls.csv", table, newWriteOptions(nullString = "NA"))
+  echo readFile(dir / "nulls.csv")
+
+nbText: """
+## Keep column types across a round trip
+
+CSV has no types, so reading infers them again. A float column that holds
+only whole numbers comes back as `int64`. Pass the original schema with
+`addSchema` to get the same types. The result has only the columns of the
+schema, in its order, and a missing column raises `KeyError`.
+"""
+
+nbCodeInBlock:
+  let schema = newSchema([newField[string]("item"), newField[float64]("price")])
+  let table = newArrowTable(schema,
+    newArray(@["pen", "ink"]), newArray(@[2.0, 5.0]))
+  writeCsv(dir / "prices.csv", table)
+  echo "inferred: ", readCSV(dir / "prices.csv").schema["price"]
+
+  var options = newCsvReadOptions()
+  options.addSchema(schema)
+  let same = readCSV(dir / "prices.csv", options)
+  echo "with schema: ", same.schema["price"]
+  echo "equal: ", same == table
 
 nbText: """
 ## Choose the delimiter

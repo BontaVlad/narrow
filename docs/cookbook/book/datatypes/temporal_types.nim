@@ -116,15 +116,15 @@ nbCodeInBlock:
   let open = newTime32(3661'i32)
   echo $open, " (", open.toSeconds, " s)"
   let precise = newTime64(123456789'i64)
-  echo precise.value, " ns = ", precise.toMicros, " us"
+  echo $precise, " = ", precise.toMicros, " us"
   var builder = newTime64ArrayBuilder(GARROW_TIME_UNIT_NANO)
   builder.append(precise)
   let times = builder.finish()
   echo $times
 
 nbText: """
-A standalone `Time32` prints as hours:minutes:seconds. `Time64` arrays print
-as hours:minutes:seconds with fractions.
+A standalone `Time32` prints as hours:minutes:seconds and a `Time64` as whole
+milliseconds. `Time64` arrays print as hours:minutes:seconds with fractions.
 
 ## Measure durations
 

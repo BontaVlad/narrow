@@ -69,9 +69,8 @@ nbCodeInBlock:
 nbText: """
 ## Put a list column in a table
 
-Declare the column with a `ListType` wrapping the item field, then build the
-table. `newArrowTableFromArrays` expects `ptr GArrowArray` entries, so the
-list pointer is cast for it.
+Declare the column with a `ListType` wrapping the item field, then pass the
+list array to `newArrowTable` like any other column.
 """
 
 nbCodeInBlock:
@@ -86,9 +85,7 @@ nbCodeInBlock:
 
   let listType = newListType(newField[string]("item"))
   let schema = newSchema([newField("tasks", listType.toGADType())])
-  let table = newArrowTableFromArrays(
-    schema, @[cast[ptr GArrowArray](lists.toPtr)]
-  )
+  let table = newArrowTable(schema, lists)
   echo table.nRows, " rows, ", table["tasks"].len, " values"
   echo table.schema
 
@@ -119,10 +116,12 @@ nbCodeInBlock:
   echo maps.len, " rows, ", maps.nNulls, " null"
   echo "keys: ", maps.keys.toSeq
   echo "values: ", maps.items.toSeq
+  let (rowKeys, rowItems) = maps[0]
+  echo "row 0: ", rowKeys.toSeq, " ", rowItems.toSeq
 
 nbText: """
-`keys` and `items` return the flat key and value arrays for the whole column,
-not one row's pairs. `$maps` prints the rows with their keys and values.
+`keys` and `items` return the flat key and value arrays for the whole column;
+`maps[i]` returns those of one row. `$maps` prints every row.
 `maps.toSeq` skips null rows.
 
 ## Put a map column in a table
@@ -145,9 +144,7 @@ nbCodeInBlock:
 
   let mapType = newMapType(newGType(string), newGType(int32))
   let schema = newSchema([newField("stock", mapType.toGADType())])
-  let table = newArrowTableFromArrays(
-    schema, @[cast[ptr GArrowArray](maps.toPtr)]
-  )
+  let table = newArrowTable(schema, maps)
   echo table.nRows, " rows, ", table["stock"].len, " maps"
   echo schema
 

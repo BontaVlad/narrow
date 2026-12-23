@@ -119,9 +119,9 @@ nbCodeInBlock:
 nbText: """
 ## Pick the decimal width
 
-The four widths share most of their API; `Decimal256` has no `-` or `toInt`.
-Choose the smallest one whose maximum
-precision covers your largest value, since wider values cost more memory.
+The four widths share most of their API; `Decimal256` has no `toInt`. Choose
+the smallest one whose maximum precision covers your largest value, since
+wider values cost more memory.
 `maxPrecision` returns the limit for the 32-bit and 64-bit data types.
 """
 
@@ -141,7 +141,7 @@ The limits are 9 digits in 4 bytes (`Decimal32`), 18 in 8 bytes
 ## Handle values wider than 128 bits
 
 `Decimal256` holds up to 76 digits in 32 bytes. It has the same constructors
-and `+`, `*`, `/` operators as the other widths, plus `toBytes` for the
+and `+`, `-`, `*`, `/` operators as the other widths, plus `toBytes` for the
 32-byte representation.
 """
 
@@ -150,6 +150,7 @@ nbCodeInBlock:
   let two = newDecimal256(2'i64)
   echo $huge
   echo $(huge * two)
+  echo $(huge - two)
   echo huge.toBytes.len, " bytes"
 
 nbSave

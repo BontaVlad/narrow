@@ -117,34 +117,35 @@ nbCodeInBlock:
 nbText: """
 ## Write Hive partitions
 
-Hive-style partitions name folders `column=value`. Write each partition into
-its folder with `writeTable`. `newDataset` reads all folders together, or a
-single folder for one partition; the folder value is not a column in the
-returned table. (`newHivePartitioning` crashes in Arrow GLib 24.0.0, so this
-recipe writes the folders directly.)
+Hive-style partitions name folders `column=value`. `newHivePartitioning` takes
+a schema with the partition columns. Pass it to `writeDataset` to write the
+folders, and to `newDataset` to get those columns back from the folder names.
 """
 
 nbCodeInBlock:
   let base = dir / "hive"
-  let eu = newArrowTable(@[
-    (city: "Oslo", n: 3'i32),
-    (city: "Rome", n: 1'i32),
+  createDir(base)
+  let cities = newArrowTable(@[
+    (region: "eu", city: "Oslo", n: 3'i32),
+    (region: "us", city: "Lima", n: 2'i32),
+    (region: "eu", city: "Rome", n: 1'i32),
   ])
-  let us = newArrowTable(@[(city: "Lima", n: 2'i32)])
-  createDir(base / "region=eu")
-  createDir(base / "region=us")
-  writeTable(eu, base / "region=eu" / "part-0.parquet")
-  writeTable(us, base / "region=us" / "part-0.parquet")
+  let hive = newHivePartitioning(newSchema([newField[string]("region")]))
+  writeDataset(cities, base, newFileFormat(Parquet), partitioning = hive)
 
   var paths: seq[string]
   for p in walkDirRec(base, relative = true):
     paths.add p
   echo paths.sorted
 
-  let all = newDataset(base).toTable()
-  echo "all: ", all.nRows, " rows, ", all.nColumns, " cols"
-  let one = newDataset(base / "region=us").toTable()
-  echo "us: ", one["city", string].combine.toSeq
+  let all = newDataset(base, partitioning = hive).toTable()
+  echo all.schema
+  echo all.filterTable(col("region") == "eu")["city", string].combine.toSeq
+
+nbText: """
+Without `partitioning`, `newDataset` still reads every row, but the `region`
+column is missing.
+"""
 
 removeDir(dir)
 

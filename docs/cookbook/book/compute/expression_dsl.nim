@@ -173,8 +173,8 @@ nbCodeInBlock:
 nbText: """
 ## Test membership in a list
 
-Chain comparisons with `or` to keep rows whose value is one of a few
-choices. Comparisons on a null value are null, so they do not match.
+`isIn` keeps rows whose value is in a list. The list can come from a
+variable, and an empty list matches nothing. A null value does not match.
 """
 
 nbCodeInBlock:
@@ -184,8 +184,8 @@ nbCodeInBlock:
     (id: 3'i32, city: "Bergen"),
     (id: 4'i32, city: "Rome"),
   ])
-  let wanted = (col("city") == "Oslo") or (col("city") == "Lima")
-  let kept = orders.filterTable(wanted)
+  let wanted = @["Oslo", "Lima"]
+  let kept = orders.filterTable(isIn(col("city"), wanted))
   echo kept["id", int32].combine.toSeq
 
 nbText: """
