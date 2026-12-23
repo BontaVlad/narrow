@@ -604,27 +604,19 @@ proc flush*(stream: OutputStream) =
     raise newException(StreamError, "Cannot flush closed stream")
   verify garrow_writable_flush(stream.asWritable)
 
-proc close*(stream: OutputStream) =
-  ## Flush and close the output stream
-  if stream.handle != nil:
-    # Flush before closing
-    var error: ptr GError = nil
-    discard garrow_writable_flush(stream.asWritable, addr error)
-    if error != nil:
-      let msg =
-        if error.message != nil:
-          $error.message
-        else:
-          "Flush failed"
-      g_error_free(error)
-      # g_object_unref(stream.handle)
-      raise newException(StreamError, msg)
+proc isClosed*(stream: OutputStream): bool =
+  ## Returns true once the stream was closed, or if it has no handle.
+  stream.handle == nil or garrow_file_is_closed(cast[ptr GArrowFile](stream.handle)) != 0
 
-    # g_object_unref(stream.handle)
+proc close*(stream: OutputStream) =
+  ## Writes out everything that is still buffered and closes the stream.
+  ## Closing a stream again does nothing.
+  if not stream.isClosed:
+    verify garrow_file_close(cast[ptr GArrowFile](stream.handle))
 
 proc write*(stream: OutputStream, data: openArray[byte]) =
   ## Write bytes to the stream
-  if stream.handle == nil:
+  if stream.isClosed:
     raise newException(StreamError, "Cannot write to closed stream")
 
   if data.len == 0:
@@ -636,7 +628,7 @@ proc write*(stream: OutputStream, data: openArray[byte]) =
 
 proc write*(stream: OutputStream, data: string) =
   ## Write a string to the stream
-  if stream.handle == nil:
+  if stream.isClosed:
     raise newException(StreamError, "Cannot write to closed stream")
 
   if data.len == 0:
@@ -692,7 +684,9 @@ proc newFileSystem*(uri: string): FileSystem =
     if scheme.len > 0:
       uri
     else:
-      "file://" & uri
+      # The local file system has no root of its own, and a plain path need not
+      # be a valid URI: it can be relative or contain spaces.
+      "file:///"
   let handle = verify garrow_file_system_create(uriString.cstring)
   result.handle = handle
 
@@ -708,6 +702,24 @@ proc newFileSystem*(uri: Uri): FileSystem =
   new(result)
   let handle = verify garrow_file_system_create(uriString.cstring)
   result.handle = handle
+
+proc pathInFileSystem(uri: Uri): string =
+  ## Object stores address a file as `bucket/key`, all others by the path alone.
+  if uri.scheme in ["s3", "gs", "gcs"]:
+    uri.host & uri.path
+  else:
+    uri.path
+
+proc resolveUri*(uri: string): tuple[fs: FileSystem, path: string] =
+  ## Splits a URI into its file system and the path to open on it. Text without
+  ## a scheme is a local path and is used as it is, so it can be relative or
+  ## contain spaces, `#` and `%`; in a URI those have to be percent-encoded.
+  let path =
+    if getScheme(uri).len == 0:
+      uri
+    else:
+      newUri(uri).pathInFileSystem
+  result = (newFileSystem(uri), path)
 
 proc typeName*(fs: FileSystem): string =
   ## Get the filesystem type name (e.g., "local", "s3", "gcs")

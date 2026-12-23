@@ -1,12 +1,13 @@
 ## CSV file reading and writing.
 ##
 ## Use `readCSV` to read a CSV file into an `ArrowTable` with automatic type
-## inference, or `writeCsv` to write a table to CSV. `CsvReadOptions` and
-## `WriteOptions` control parsing and formatting behavior.
-import std/[strformat, options, tables, sets, sequtils, strutils]
+## inference, or `writeCsv` to write a table or record batch to CSV with Arrow's
+## own CSV writer. `CsvReadOptions` and `WriteOptions` control parsing and
+## formatting behavior.
+import std/options
 import ../core/[ffi, error]
 import ../types/gtypes
-import ../column/[metadata, primitive]
+import ../column/metadata
 import ../tabular/[table, batch]
 import ./filesystem
 
@@ -16,6 +17,15 @@ type
     handle*: ptr GArrowCSVReadOptions
     schema*: Option[Schema]
 
+  CsvQuoting* = enum
+    ## Which values the CSV writer puts in quotes.
+    cqNeeded = GARROW_CSV_QUOTING_STYLE_NEEDED
+      ## All string and binary values, and the header
+    cqAllValid = GARROW_CSV_QUOTING_STYLE_ALL_VALID ## Everything except nulls
+    cqNone = GARROW_CSV_QUOTING_STYLE_NONE
+      ## Nothing except the header; a value that would need quotes raises
+      ## `OperationError`
+
   WriteOptions* = object
     ## Options for CSV writing: header inclusion, batch size, delimiter, etc.
     includeHeader*: bool
@@ -23,13 +33,9 @@ type
     delimiter*: char
     nullString*: string
     eol*: string
+    quoting*: CsvQuoting
 
-  Writable* = concept w
-    w.nRows is int64
-    w.nColumns is int
-    slice(w, int64, int64) is typed
-    for col in w.columns:
-      col is Field
+  Writable* = ArrowTable | RecordBatch
 
 proc newCsvReadOptions*(
     allowNewlinesInValues: Option[bool] = none(bool),
@@ -110,10 +116,13 @@ proc newCsvReadOptions*(
 proc `=destroy`*(o: CsvReadOptions) =
   if o.handle != nil:
     g_object_unref(o.handle)
+  # A generic field type only has the `var` form of the hook.
+  `=destroy`(cast[ptr Option[Schema]](addr o.schema)[])
 
 proc `=wasMoved`*(o: var CsvReadOptions) =
   o.handle = nil
-  o.schema = none(Schema)
+  # Not an assignment: that would release the schema the new owner now holds.
+  `=wasMoved`(o.schema)
 
 proc `=dup`*(o: CsvReadOptions): CsvReadOptions =
   result.handle = o.handle
@@ -126,9 +135,9 @@ proc `=copy`*(dest: var CsvReadOptions, src: CsvReadOptions) =
     if dest.handle != nil:
       g_object_unref(dest.handle)
     dest.handle = src.handle
-    dest.schema = src.schema
     if src.handle != nil:
       discard g_object_ref(dest.handle)
+  dest.schema = src.schema
 
 # Property getters
 proc getAllowNewlinesInValues*(options: CsvReadOptions): bool =
@@ -245,15 +254,25 @@ proc setUseThreads*(options: CsvReadOptions, value: bool) =
   g_object_set(options.handle, "use-threads", gboolean(value), nil)
 
 # Column names methods
+proc toCStrings(values: openArray[string]): seq[cstring] =
+  ## Borrows the strings: `values` must outlive the result.
+  result = newSeq[cstring](values.len)
+  for i, value in values:
+    result[i] = value.cstring
+
+proc firstPtr(values: var seq[cstring]): ptr cstring =
+  if values.len == 0:
+    nil
+  else:
+    addr values[0]
+
 proc addColumnName*(options: CsvReadOptions, name: string) =
   garrow_csv_read_options_add_column_name(options.handle, name.cstring)
 
 proc setColumnNames*(options: CsvReadOptions, names: openArray[string]) =
-  var cnames = newSeq[cstring](names.len)
-  for i, name in names:
-    cnames[i] = name.cstring
+  var cnames = names.toCStrings
   garrow_csv_read_options_set_column_names(
-    options.handle, cast[ptr cstring](cnames[0].addr), gsize(names.len)
+    options.handle, cnames.firstPtr, gsize(names.len)
   )
 
 proc getColumnNames*(options: CsvReadOptions): seq[string] =
@@ -262,6 +281,8 @@ proc getColumnNames*(options: CsvReadOptions): seq[string] =
   ))
   if cnames.isNil:
     return @[]
+  defer:
+    g_strfreev(cast[ptr cstring](cnames))
 
   var i = 0
   while not cnames[i].isNil:
@@ -282,61 +303,59 @@ proc addNullValue*(options: CsvReadOptions, value: string) =
   garrow_csv_read_options_add_null_value(options.handle, value.cstring)
 
 proc setNullValues*(options: CsvReadOptions, values: openArray[string]) =
-  var cvalues = newSeq[cstring](values.len)
-  for i, value in values:
-    cvalues[i] = value.cstring
+  var cvalues = values.toCStrings
   garrow_csv_read_options_set_null_values(
-    options.handle, cast[ptr cstring](cvalues[0].addr), gsize(values.len)
+    options.handle, cvalues.firstPtr, gsize(values.len)
   )
 
 proc addTrueValue*(options: CsvReadOptions, value: string) =
   garrow_csv_read_options_add_true_value(options.handle, value.cstring)
 
 proc setTrueValues*(options: CsvReadOptions, values: openArray[string]) =
-  var cvalues = newSeq[cstring](values.len)
-  for i, value in values:
-    cvalues[i] = value.cstring
+  var cvalues = values.toCStrings
   garrow_csv_read_options_set_true_values(
-    options.handle, cast[ptr cstring](cvalues[0].addr), gsize(values.len)
+    options.handle, cvalues.firstPtr, gsize(values.len)
   )
 
+proc addFalseValue*(options: CsvReadOptions, value: string) =
+  garrow_csv_read_options_add_false_value(options.handle, value.cstring)
+
 proc setFalseValues*(options: CsvReadOptions, values: openArray[string]) =
-  var cvalues = newSeq[cstring](values.len)
-  for i, value in values:
-    cvalues[i] = value.cstring
+  var cvalues = values.toCStrings
   garrow_csv_read_options_set_false_values(
-    options.handle, cast[ptr cstring](cvalues[0].addr), gsize(values.len)
+    options.handle, cvalues.firstPtr, gsize(values.len)
   )
+
+proc selectColumns(tbl: ArrowTable, schema: Schema): ArrowTable =
+  ## The columns named in `schema`, in its order.
+  ## Raises `KeyError` if one is missing from the table.
+  let tblSchema = tbl.schema
+  var fields: seq[Field]
+  var columns: seq[ptr GArrowChunkedArray]
+  defer:
+    for column in columns:
+      g_object_unref(column)
+  for field in schema.ffields:
+    let idx = tblSchema.getFieldIndex(field.name)
+    fields.add(tblSchema[idx])
+    columns.add(garrow_table_get_column_data(tbl.toPtr, idx.gint))
+  result = newArrowTableFromChunkedArrays(newSchema(fields), columns)
 
 proc readCSV*(uri: string, options: CsvReadOptions): ArrowTable =
   ## Reads a CSV file into an `ArrowTable` using the given options.
-  let scheme = g_uri_peek_scheme(uri)
-  var fullUri = uri
-  if $scheme == "":
-    fullUri = fmt"file://{uri}"
-
-  let guri = verify g_uri_parse(fullUri.cstring, G_URI_FLAGS_NONE)
-  defer:
-    g_uri_unref(guri)
-  let path = $g_uri_get_path(guri)
-  let fs = newFileSystem(fullUri)
-
+  ##
+  ## With `addSchema`, the table holds only the columns of the schema, in its
+  ## order. Raises `KeyError` if the file does not have one of them.
+  let (fs, path) = resolveUri(uri)
   with fs.openInputStream(path), stream:
-    var err: ptr GError
-    let reader = garrow_csv_reader_new(stream.handle, options.handle, err.addr)
+    let reader = verify garrow_csv_reader_new(stream.handle, options.handle)
     defer:
       g_object_unref(reader)
     let tablePtr = verify garrow_csv_reader_read(reader)
     result = newArrowTable(tablePtr)
 
   if options.schema.isSome:
-    var keep = initHashSet[string]()
-    for f in options.schema.get().ffields:
-      keep.incl(f.name)
-
-    for k in result.keys:
-      if k notin keep:
-        result = result.removeColumn(k)
+    result = result.selectColumns(options.schema.get)
 
 proc readCSV*(uri: string): ArrowTable =
   ## Reads a CSV file into an `ArrowTable` with default options.
@@ -344,132 +363,71 @@ proc readCSV*(uri: string): ArrowTable =
   return readCSV(uri, options)
 
 proc newWriteOptions*(
-    includeHeader = true, batchSize = 1024, delimiter = ',', nullString = "", eol = "\n"
+    includeHeader = true,
+    batchSize = 1024,
+    delimiter = ',',
+    nullString = "",
+    eol = "\n",
+    quoting = cqNeeded,
 ): WriteOptions =
   ## Creates `WriteOptions` with the given formatting parameters.
+  ##
+  ## `nullString` is written for nulls, never in quotes, so it stays different
+  ## from a string value with the same text. A null in a table with one column
+  ## gives an empty line, which `readCSV` skips by default: set a `nullString`,
+  ## or read with `ignoreEmptyLines = some(false)`.
   WriteOptions(
     includeHeader: includeHeader,
     batchSize: batchSize,
     delimiter: delimiter,
     nullString: nullString,
     eol: eol,
+    quoting: quoting,
   )
 
-proc needsQuoting(value: string, delimiter: char): bool =
-  ## Check if a value needs to be quoted in CSV output
-  value.contains(delimiter) or value.contains('"') or value.contains('\n') or
-    value.contains('\r')
-
-proc escapeField(value: string, delimiter: char): string =
-  ## Escape a CSV field, quoting and escaping as necessary
-  if value.needsQuoting(delimiter):
-    '"' & value.replace("\"", "\"\"") & '"'
-  else:
-    value
-
-proc formatRow(columns: openArray[string], options: WriteOptions): string =
-  ## Format a sequence of fields as a CSV row
-
-  columns.mapIt(it.escapeField(options.delimiter)).join($options.delimiter) & options.eol
-
-# Helper to format a cell value without closures to avoid ARC issues
-template formatCell(col: typed, rowIdx: int): string =
-  if col.isValid(rowIdx):
-    $col[rowIdx]
-  else:
-    ""
-
 proc writeCsv*[T: Writable](writable: T, options: WriteOptions, output: OutputStream) =
-  ## Writes a table to an output stream as CSV.
-  let columns = writable.columns.toSeq
-  if options.includeHeader:
-    var columnNames = newSeq[string](columns.len)
-    for i, c in columns:
-      columnNames[i] = c.name
-    output.write(columnNames.formatRow(options))
+  ## Writes a table or record batch to an output stream as CSV.
+  ##
+  ## Raises `OperationError` for types that have no text form, such as lists,
+  ## and `ValueError` if `batchSize` is below one.
+  if options.batchSize < 1:
+    raise newException(ValueError, "batchSize must be at least 1")
 
-  let nRows = writable.nRows
-  let nCols = writable.nColumns
+  let csvOptions = garrow_csv_write_options_new()
+  defer:
+    g_object_unref(csvOptions)
+  g_object_set(
+    csvOptions,
+    "include-header",
+    gboolean(options.includeHeader),
+    "batch-size",
+    gint(options.batchSize),
+    "delimiter",
+    gint(options.delimiter),
+    "null-string",
+    options.nullString.cstring,
+    "eol",
+    options.eol.cstring,
+    "quoting-style",
+    gint(options.quoting.ord),
+    nil,
+  )
 
-  for offset in countup(0, nRows - 1, options.batchSize):
-    let
-      batchEnd = min(offset + options.batchSize, nRows)
-      batchLen = batchEnd - offset
-      tbl = writable.slice(offset, batchLen)
-
-    # Extract each column once per batch, then iterate rows.
-    # This avoids calling tbl[colIdx, T] inside the per-cell loop,
-    # which created a new ChunkedArray with GObject refcount churn
-    # on every single cell access.
-    var colStrings = newSeq[seq[string]](nCols)
-    for c in 0 ..< nCols:
-      let colMeta = columns[c]
-      colStrings[c] = newSeq[string](batchLen.int)
-      case colMeta.dataType.nimTypeName
-      of "int", "int64":
-        let col = tbl[c, int64]
-        for r in 0 ..< batchLen.int:
-          colStrings[c][r] = formatCell(col, r)
-      of "int32":
-        let col = tbl[c, int32]
-        for r in 0 ..< batchLen.int:
-          colStrings[c][r] = formatCell(col, r)
-      of "int16":
-        let col = tbl[c, int16]
-        for r in 0 ..< batchLen.int:
-          colStrings[c][r] = formatCell(col, r)
-      of "int8":
-        let col = tbl[c, int8]
-        for r in 0 ..< batchLen.int:
-          colStrings[c][r] = formatCell(col, r)
-      of "uint64":
-        let col = tbl[c, uint64]
-        for r in 0 ..< batchLen.int:
-          colStrings[c][r] = formatCell(col, r)
-      of "uint32":
-        let col = tbl[c, uint32]
-        for r in 0 ..< batchLen.int:
-          colStrings[c][r] = formatCell(col, r)
-      of "float64", "float":
-        let col = tbl[c, float64]
-        for r in 0 ..< batchLen.int:
-          colStrings[c][r] = formatCell(col, r)
-      of "float32":
-        let col = tbl[c, float32]
-        for r in 0 ..< batchLen.int:
-          colStrings[c][r] = formatCell(col, r)
-      of "bool":
-        let col = tbl[c, bool]
-        for r in 0 ..< batchLen.int:
-          colStrings[c][r] = formatCell(col, r)
-      of "string", "utf8":
-        let col = tbl[c, string]
-        for r in 0 ..< batchLen.int:
-          colStrings[c][r] = formatCell(col, r)
-      else:
-        for r in 0 ..< batchLen.int:
-          colStrings[c][r] = ""
-
-    var rowBuffer = newSeq[string](nCols)
-    for r in 0 ..< batchLen.int:
-      for c in 0 ..< nCols:
-        rowBuffer[c] = colStrings[c][r]
-      output.write(rowBuffer.formatRow(options))
+  let csvWriter =
+    verify garrow_csv_writer_new(output.handle, writable.schema.toPtr, csvOptions)
+  defer:
+    g_object_unref(csvWriter)
+  let writer = cast[ptr GArrowRecordBatchWriter](csvWriter)
+  when T is ArrowTable:
+    verify garrow_record_batch_writer_write_table(writer, writable.toPtr)
+  else:
+    verify garrow_record_batch_writer_write_record_batch(writer, writable.toPtr)
+  verify garrow_record_batch_writer_close(writer)
 
 proc writeCsv*[T: Writable](
     uri: string, writable: T, options: WriteOptions = newWriteOptions()
 ) =
-  ## Writes a table to a CSV file at the given URI.
-  let scheme = g_uri_peek_scheme(uri)
-  var fullUri = uri
-  if $scheme == "":
-    fullUri = fmt"file://{uri}"
-
-  let guri = verify g_uri_parse(fullUri.cstring, G_URI_FLAGS_NONE)
-  defer:
-    g_uri_unref(guri)
-  let path = $g_uri_get_path(guri)
-  let fs = newFileSystem(fullUri)
-
+  ## Writes a table or record batch to a CSV file at the given path or URI.
+  let (fs, path) = resolveUri(uri)
   with fs.openOutputStream(path), stream:
     writeCsv(writable, options, stream)
