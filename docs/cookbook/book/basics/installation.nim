@@ -18,7 +18,9 @@ your program needs no flags of its own. It requires `arrow-glib`,
 `parquet-glib`, and `arrow-dataset-glib` 24.0.0 or newer, all from the same
 Arrow release, plus GLib and GObject 2.0.
 
-On Ubuntu or Debian:
+On Ubuntu or Debian, Arrow GLib comes from Apache's package repository. Add it
+as described in [Apache's instructions](https://arrow.apache.org/install/),
+then run:
 
 ```bash
 sudo apt install libarrow-glib-dev libparquet-glib-dev \
@@ -30,7 +32,7 @@ On Arch Linux, install `apache-arrow-glib` from the AUR.
 On macOS:
 
 ```bash
-brew install apache-arrow-glib
+brew install apache-arrow-glib pkg-config
 ```
 
 The formula includes all three Arrow modules and GLib. On Windows, open a
@@ -51,15 +53,11 @@ nbText: """
 narrow needs Nim 2.2.6 or later. Install it with Nimble:
 
 ```bash
-nimble install narrow
+nimble install "narrow@#head"
 ```
 
-Or add it to your `.nimble` file with `requires "narrow >= 0.0.1"`, or with
-atlas:
-
-```bash
-atlas use narrow
-```
+Or add it to your `.nimble` file with `requires "narrow#head"`. This book
+describes the `main` branch; the last tagged release, 0.0.1, is much older.
 
 ## Check the Arrow GLib version
 
