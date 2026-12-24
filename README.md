@@ -1,257 +1,226 @@
 <div align="center">
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="narrow.svg">
-    <source media="(prefers-color-scheme: dark)" srcset="narrow.svg">
-    <img alt="narrow logo" src="narrow.svg" height="130">
-  </picture>
-  <br>
-  <img src="https://github.com/BontaVlad/narrow/actions/workflows/tests.yml/badge.svg" alt="MainBranch">
+  <img alt="narrow logo" src="narrow.svg" height="130">
+  <br><br>
+  <a href="https://github.com/BontaVlad/narrow/actions/workflows/tests.yml"><img src="https://github.com/BontaVlad/narrow/actions/workflows/tests.yml/badge.svg?branch=main" alt="Tests"></a>
+  <a href="https://github.com/BontaVlad/narrow/actions/workflows/docs.yml"><img src="https://github.com/BontaVlad/narrow/actions/workflows/docs.yml/badge.svg?branch=main" alt="Docs"></a>
 </div>
-<br>
 
 # narrow
 
-Nim bindings for Apache Arrow, providing access to Arrow's columnar memory format and compute capabilities.
+[Apache Arrow](https://arrow.apache.org/) for Nim: typed columnar arrays and
+tables, fast file formats, and Arrow's own query engine.
 
-## Overview
+```nim
+import narrow
 
-Narrow wraps the Apache Arrow GLib C API to provide Nim with:
+let trips = newArrowTable(@[
+  (city: "Oslo", km: 12.5),
+  (city: "Lima", km: 7.0),
+  (city: "Oslo", km: 3.5),
+])
 
-- **Columnar data structures** - Arrays, chunked arrays, tables, and record batches
-- **I/O operations** - Reading and writing Parquet, CSV, Feather, and IPC formats
-- **Compute operations** - Expression-based filtering, aggregations, and the Acero execution engine
-- **Memory safety** - Integration with Nim's ARC/ORC memory management via GObject reference counting
+let perCity = trips
+  .groupBy("city")
+  .aggregate([(field: "km", fn: "sum", output: "total")])
+  .sortBy([("total", Descending)])
 
-## Documentation
-
-- [API docs](https://bontavlad.github.io/narrow/) — generated from source
-- [Cookbook](https://bontavlad.github.io/narrow/cookbook/cookbook.html) — task-oriented recipes; every snippet runs when the book is built
-
-## Requirements
-
-- Nim 2.2.6 or later
-- Apache Arrow GLib (`arrow-glib`) >= 24.0.0
-- Apache Parquet GLib (`parquet-glib`) >= 24.0.0
-- Apache Arrow Dataset GLib (`arrow-dataset-glib`) >= 24.0.0
-- GLib 2.0 (`glib-2.0`)
-- GObject 2.0 (`gobject-2.0`)
-- pkg-config
-
-### Installing Dependencies
-
-**Ubuntu/Debian:**
-```bash
-sudo apt install libarrow-glib-dev libparquet-glib-dev libarrow-dataset-glib-dev pkg-config
+for i in 0 ..< perCity.nRows:
+  echo perCity["city", string][i], ": ", perCity["total", float64][i], " km"
 ```
+
+```
+Oslo: 16.0 km
+Lima: 7.0 km
+```
+
+**[Cookbook](https://bontavlad.github.io/narrow/cookbook/cookbook.html)** ·
+**[API reference](https://bontavlad.github.io/narrow/)**
+
+## Features
+
+- **Data types:** numbers, strings, binary, decimals, dates and times, lists,
+  structs, maps, unions, and dictionary and run-end encoded arrays
+- **Files:** read and write Parquet, CSV, Feather and Arrow IPC; read
+  line-delimited JSON; scan and write partitioned datasets
+- **Queries:** filter expressions, grouping, joins, sorting, casts, Arrow's
+  compute functions, and Acero query plans
+- **Interop:** exchange data with other Arrow libraries through the C data
+  interface
+- **Memory:** Nim's ARC/ORC releases Arrow objects for you
+
+narrow wraps the Arrow GLib C API, so the work is done by the Arrow C++
+libraries.
+
+## Installation
+
+narrow needs Nim 2.2.6 or newer, a C compiler, `pkg-config`, and version 24 or
+newer of three Arrow libraries: `arrow-glib`, `parquet-glib` and
+`arrow-dataset-glib`.
+
+### 1. Install Arrow
+
+**Ubuntu and Debian:** Arrow GLib comes from
+[Apache's package repository](https://arrow.apache.org/install/), so add that
+first:
+
+```bash
+sudo apt update
+sudo apt install -y ca-certificates lsb-release wget
+wget https://packages.apache.org/artifactory/arrow/$(lsb_release --id --short | tr 'A-Z' 'a-z')/apache-arrow-apt-source-latest-$(lsb_release --codename --short).deb
+sudo apt install -y ./apache-arrow-apt-source-latest-$(lsb_release --codename --short).deb
+sudo apt update
+sudo apt install -y libarrow-glib-dev libparquet-glib-dev libarrow-dataset-glib-dev pkg-config
+```
+
+**Arch Linux:** install
+[`apache-arrow-glib`](https://aur.archlinux.org/packages/apache-arrow-glib)
+from the AUR.
 
 **macOS:**
+
 ```bash
-brew install apache-arrow-glib
+brew install apache-arrow-glib pkg-config
 ```
 
-The `apache-arrow-glib` Homebrew formula includes all required components:
-- `arrow-glib` (Apache Arrow GLib)
-- `parquet-glib` (Apache Parquet GLib)
-- `arrow-dataset-glib` (Apache Arrow Dataset GLib)
-- GLib and GObject (dependencies of apache-arrow-glib)
+**Windows:** install [MSYS2](https://www.msys2.org/), open an **MSYS2 UCRT64**
+terminal, and run:
 
-**Windows (MSYS2):**
-
-Install [MSYS2](https://www.msys2.org/), then open a **MSYS2 UCRT64** terminal and run:
 ```bash
 pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-glib2 mingw-w64-ucrt-x86_64-arrow
 ```
 
-All subsequent commands (`nimble install`, `nimble test`, etc.) must also be run from the **MSYS2 UCRT64** terminal, as `pkg-config` and the compiler are only available there.
+Build and run your programs from that terminal too, because the compiler,
+`pkg-config` and the Arrow DLLs are only on its path.
 
-## Installation
+### 2. Install narrow
 
-Add to your `.nimble` file:
+```bash
+nimble install "narrow@#head"
+```
+
+Or add it to your `.nimble` file:
 
 ```nim
-requires "narrow >= 0.0.1"
+requires "narrow#head"
 ```
 
-Or install directly:
+This README and the documentation describe the `main` branch. The last tagged
+release, 0.0.1, is much older and lacks some of what is shown here.
+
+### 3. Compile
+
+Your program needs no extra flags. narrow asks `pkg-config` for them, and stops
+with the packages to install if a library is missing or too old:
 
 ```bash
-nimble install narrow
+nim c -r app.nim
 ```
 
-With [atlas](https://github.com/nim-lang/atlas):
-
-```bash
-atlas use narrow
-```
-
-> **Note:** Narrow wraps the Apache Arrow GLib C API. You must install the system
-> libraries (`arrow-glib`, `parquet-glib`, `arrow-dataset-glib`) and link them
-> via `pkg-config` when compiling your project. See
-> [Installing Dependencies](#installing-dependencies) below.
+For static linking or libraries in unusual places, see the cookbook's
+[installation page](https://bontavlad.github.io/narrow/cookbook/basics/installation.html).
 
 ## Usage
 
-### Creating Arrays
+`import narrow` gives you everything. These examples continue from the `trips`
+table above.
+
+### Arrays and tables
 
 ```nim
-import narrow
+let distances = newArray(@[5'i32, 8, 13])
+echo distances.sum, " ", distances[1]   # 26 8
 
-# Create arrays from sequences
-let intArr = newArray(@[1'i32, 2'i32, 3'i32])
-let strArr = newArray(@["hello", "world"])
-
-# Or use builders for more control
-var builder = newArrayBuilder[int64]()
-builder.append(1'i64)
-builder.append(2'i64)
+# A builder can add nulls.
+var builder = newArrayBuilder[string]()
+builder.append("Ada")
 builder.appendNull()
-let arr = builder.finish()
+let names = builder.finish()
+echo names.isNull(1)                    # true
+
+# Build a table column by column, with an explicit schema.
+let schema = newSchema([newField[int32]("km"), newField[string]("driver")])
+let drivers = newArrowTable(schema, newArray(@[5'i32, 8]), names)
 ```
 
-### Creating Tables
+### Parquet
 
 ```nim
-import narrow
-import narrow/column/metadata
+writeTable(trips, "trips.parquet")
 
-# Define schema
-let schema = newSchema([
-  newField[int32]("id"),
-  newField[string]("name"),
-  newField[float64]("score")
-])
-
-# Create arrays
-let ids = newArray(@[1'i32, 2'i32, 3'i32])
-let names = newArray(@["Alice", "Bob", "Charlie"])
-let scores = newArray(@[95.5'f64, 87.2'f64, 92.1'f64])
-
-# Build table
-let table = newArrowTable(schema, ids, names, scores)
+let everything = readTable("trips.parquet")
+let cities = readTable("trips.parquet", @["city"])            # some columns
+let longTrips = readTable("trips.parquet", filter = col("km") > 5.0)
 ```
 
-### Reading and Writing Parquet
+### CSV
 
 ```nim
-import narrow/io/parquet
+import std/options
 
-# Write table to Parquet
-writeTable(table, "data.parquet")
+writeCsv("trips.csv", trips)
 
-# Read table from Parquet
-let table = readTable("data.parquet")
-
-# Read with filtering
-import narrow/compute/expressions
-
-let age = col("age")
-let filtered = readTable("data.parquet", filter = age > 18)
+let fromCsv = readCSV("trips.csv")
+let semicolons = readCSV("trips.csv", newCsvReadOptions(delimiter = some(';')))
 ```
 
-### Reading and Writing CSV
+### Filtering
 
 ```nim
-import narrow/io/csv
-
-# Read CSV
-let table = readCSV("data.csv")
-
-# Read with custom delimiter
-let table = readCSV("data.csv", newCsvReadOptions(delimiter = some(';')))
-
-# Write table to CSV
-writeCsv("output.csv", table)
+let far = trips.filterTable(
+  (col("km") >= 5.0) and col("city").startsWith("O"))
+echo far.nRows   # 1
 ```
 
-### Filtering Data
+The [cookbook](https://bontavlad.github.io/narrow/cookbook/cookbook.html) covers
+the rest, including joins, datasets, streaming, nested types and query plans.
+Its examples run every time it is built.
 
-```nim
-import narrow/compute/expressions
+## Project status
 
-let name = col("name")
-let age = col("age")
-let active = col("active")
-
-# Simple filters
-let filter1 = age >= 18
-let filter2 = name.contains("admin")
-let filter3 = startsWith(name, "A")
-
-# Combined filters
-let complexFilter = (age >= 18) and (name.toLower().contains("admin")) and active.isValid()
-
-let filtered = table.filter(complexFilter)
-```
-
-## Project Status
-
-This library is under active development. APIs may change until a stable release.
-
-Current capabilities:
-- Primitive array types (int, float, bool, string)
-- Nested types (lists, structs, maps)
-- Temporal types (date, timestamp, duration)
-- CSV and Parquet I/O
-- Expression-based filtering
-- Acero execution engine bindings
+narrow is under active development, and its API may change before a stable
+release. Every change is tested on Linux, macOS and Windows.
 
 ## Development
 
-### Building from Source
+You need [just](https://github.com/casey/just) and, for the default
+AddressSanitizer build, clang.
 
 ```bash
 git clone https://github.com/BontaVlad/narrow.git
 cd narrow
-nimble install -y
+nimble install --depsOnly
+
+just test             # all tests
+just test-debug-par   # the same, in parallel
+just docker-matrix    # against every supported Arrow release, in Docker
+just                  # list all commands
 ```
 
-### Running Tests
+### Cookbook
+
+The [cookbook](docs/cookbook/book) is a
+[nimibook](https://github.com/pietroppeter/nimibook). Building it compiles and
+runs every snippet, so a broken recipe fails the build. On Linux it also needs
+PCRE1 (`libpcre3` on Ubuntu, `pcre` on Arch).
 
 ```bash
-just test
-
-# or run tests in parallel
-just test-debug-par
-```
-
-Or with nimble:
-
-```bash
-LSAN_OPTIONS="suppressions=lsan.supp:print_suppressions=0" nimble test -d:useSanitizers
-```
-
-### Building the Cookbook
-
-The [cookbook](docs/cookbook/book) is a [nimibook](https://github.com/pietroppeter/nimibook).
-Building it compiles and runs every snippet, so a broken recipe fails the build.
-It needs nimibook and, on Linux, PCRE1 (`libpcre3` on Ubuntu, `pcre` on Arch):
-
-```bash
-nimble install -y nimibook
+nimble install nimibook
 just cookbook                        # whole book, into docs/cookbook/cookbook.html
 just cookbook-page files/csv_files   # only the pages you are editing
 ```
 
-### Generating Bindings
+### Bindings
 
-The Arrow C API bindings are auto-generated using Futhark. This is only needed for development (updating bindings when Arrow C API changes), not for using the library:
+[Futhark](https://github.com/PMunch/futhark) generates the C bindings in
+`src/narrow/core/generated.nim`. Regenerate them only to pick up a newer Arrow
+C API:
 
 ```bash
 nimble generate
 ```
 
-## Acknowledgments
-
-This project relies on several open source libraries:
-
-- [Apache Arrow](https://arrow.apache.org/) - Columnar data format and compute libraries
-- [Arrow GLib](https://arrow.apache.org/docs/c_glib/) - GObject-based C bindings for Arrow
-- [Parquet GLib](https://arrow.apache.org/docs/c_glib/parquet-glib/) - Parquet format support for Arrow GLib
-- [Arrow Dataset GLib](https://arrow.apache.org/docs/c_glib/arrow-dataset-glib/) - Dataset API for Arrow GLib
-- [GLib](https://docs.gtk.org/glib/) - Core application building blocks
-- [GObject](https://docs.gtk.org/gobject/) - Object system for C
-- [Futhark](https://github.com/PMunch/futhark) - Nim bindings generator for C libraries
-
 ## License
 
-MIT License - see LICENSE file for details.
+narrow is released under the [MIT License](LICENSE). It is built on
+[Arrow GLib](https://arrow.apache.org/docs/c_glib/),
+[GLib and GObject](https://docs.gtk.org/) and Futhark.
