@@ -38,7 +38,7 @@ import std/[macros, os, strutils]
 const
   MinArrowGlib* = (major: 24, minor: 0, patch: 0)
     ## Oldest Arrow GLib release narrow supports.
-  MaxTestedArrowGlib* = (major: 26, minor: 0, patch: 1)
+  MaxTestedArrowGlib* = (major: 27, minor: 0, patch: 0)
     ## Newest Arrow GLib release narrow is tested against. Newer releases
     ## build with a warning.
   ArrowGlibModules = "arrow-glib arrow-dataset-glib parquet-glib"
