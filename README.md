@@ -178,7 +178,8 @@ Its examples run every time it is built.
 ## Project status
 
 narrow is under active development, and its API may change before a stable
-release. Every change is tested on Linux, macOS and Windows.
+release. Every change is tested on Linux and Windows. macOS is
+supported, but not tested automatically.
 
 ## Development
 
