@@ -53,11 +53,12 @@ nbText: """
 narrow needs Nim 2.2.6 or later. Install it with Nimble:
 
 ```bash
-nimble install "narrow@#head"
+nimble install narrow
 ```
 
-Or add it to your `.nimble` file with `requires "narrow#head"`. This book
-describes the `main` branch; the last tagged release, 0.0.1, is much older.
+Or add it to your `.nimble` file with `requires "narrow >= 0.1.0"`. This book
+describes the `main` branch; to install that instead of the latest release, use
+`nimble install "narrow@#head"`.
 
 ## Check the Arrow GLib version
 

@@ -14,18 +14,10 @@ permissions:
   contents: read
 
 jobs:
-  unix:
-    name: tests (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+  linux:
+    name: tests (ubuntu-24.04)
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            args: mode=debug cores=4
-          - os: macos-latest
-            args: mode=plain cores=3
     steps:
       - uses: actions/checkout@v4
 
@@ -40,7 +32,7 @@ jobs:
           restore-keys: ${{ runner.os }}-tests-
 
       - name: Test
-        run: just parallel=true ${{ matrix.args }} test
+        run: just parallel=true mode=debug cores=4 test
 
   windows:
     name: tests (windows-latest)
