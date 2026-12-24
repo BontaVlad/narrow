@@ -307,10 +307,11 @@ proc groupBy*(table: ArrowTable, keys: openArray[string]): GroupBy =
   ## Start a group-by operation on a table.
   ##
   ## Example:
-  ##   .. code-block:: nim
-  ##     let result = table.groupBy("category").aggregate([
-  ##       (field: "amount", fn: "sum", output: "total_amount")
-  ##     ])
+  ##
+  ## .. code-block:: nim
+  ##   let result = table.groupBy("category").aggregate([
+  ##     (field: "amount", fn: "sum", output: "total_amount")
+  ##   ])
   result.table = table
   result.keys = @keys
 
@@ -327,11 +328,12 @@ proc aggregateTable*(
   ## Run aggregations on a table, optionally grouping by one or more columns.
   ##
   ## Example:
-  ##   .. code-block:: nim
-  ##     let result = aggregateTable(table, @["category"], @[
-  ##       (field: "amount", fn: "sum", output: "total_amount"),
-  ##       (field: "amount", fn: "count", output: "n_transactions"),
-  ##     ])
+  ##
+  ## .. code-block:: nim
+  ##   let result = aggregateTable(table, @["category"], @[
+  ##     (field: "amount", fn: "sum", output: "total_amount"),
+  ##     (field: "amount", fn: "count", output: "n_transactions"),
+  ##   ])
   if aggregations.len == 0:
     raise newException(ValueError, "aggregateTable requires at least one aggregation")
 
@@ -375,10 +377,11 @@ proc aggregate*(
   ## Execute aggregations on the group-by descriptor.
   ##
   ## Example:
-  ##   .. code-block:: nim
-  ##     let result = table.groupBy("category").aggregate([
-  ##       (field: "amount", fn: "sum", output: "total_amount")
-  ##     ])
+  ##
+  ## .. code-block:: nim
+  ##   let result = table.groupBy("category").aggregate([
+  ##     (field: "amount", fn: "sum", output: "total_amount")
+  ##   ])
   result = aggregateTable(gb.table, gb.keys, aggregations)
 
 # ============================================================================
@@ -427,11 +430,12 @@ proc joinTables*(
   ## on a HashJoinNodeOptions to restrict output columns.
   ##
   ## Example:
-  ##   .. code-block:: nim
-  ##     let result = joinTables(
-  ##       leftTable, rightTable,
-  ##       jtInner, ["id"], ["id"]
-  ##     )
+  ##
+  ## .. code-block:: nim
+  ##   let result = joinTables(
+  ##     leftTable, rightTable,
+  ##     jtInner, ["id"], ["id"]
+  ##   )
   ensureComputeInitialized()
 
   let pool = newThreadPool()

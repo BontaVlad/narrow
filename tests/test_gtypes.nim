@@ -131,7 +131,7 @@ suite "GArrow types - Memory Stress Tests":
     let tp = newGType(int32)
     for i in 0..1000:
       let myStr = garrow_data_type_get_name(tp.handle)
-      let gStr = newGString(cstring(myStr))
+      let gStr = newGString(myStr)
       check $gStr == "int32"
       g_free(myStr)
 

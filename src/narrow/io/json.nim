@@ -44,8 +44,10 @@ proc newJsonReadOptions*(
 proc `=destroy`*(o: JsonReadOptions) =
   if o.handle != nil:
     g_object_unref(o.handle)
-  # A generic field type only has the `var` form of the hook.
-  `=destroy`(cast[ptr Option[Schema]](addr o.schema)[])
+  # A generic field type only has the `var` form of the hook, and Nim 2.2 can't
+  # tell that it never raises.
+  {.cast(raises: []).}:
+    `=destroy`(cast[ptr Option[Schema]](addr o.schema)[])
 
 proc `=wasMoved`*(o: var JsonReadOptions) =
   o.handle = nil

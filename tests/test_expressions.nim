@@ -451,8 +451,10 @@ suite "Scalar - Edge Cases":
     let scNan = newScalar(NaN.float64)
     let scInf = newScalar(Inf.float64)
     let scNegInf = newScalar(-Inf.float64)
-    # Note: NaN comparisons in Nim/Arrow follow IEEE 754
     check scNegInf < scInf
+    # NaN comparisons follow IEEE 754.
+    check not (scNan < scInf)
+    check not (scInf < scNan)
 
   test "Large string scalar":
     let largeStr = "a".repeat(10000)
@@ -527,7 +529,6 @@ suite "Expression - Literal and Field Expressions":
 suite "Expression - Call Expressions":
   test "Create comparison expression (eq)":
     let age = newFieldExpression("age")
-    let threshold = 18'i32
     let expr = eq(age, 18'i32)
     check expr.toPtr != nil
 

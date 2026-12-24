@@ -845,10 +845,11 @@ proc newLiteralExpression*[T: DatumCompatible](value: T): Expression =
   ## Creates a literal expression from a primitive value.
   ##
   ## Example:
-  ##   ```nim
-  ##   let lit42 = newLiteralExpression(42'i32)
-  ##   let litStr = newLiteralExpression("hello")
-  ##   ```
+  ##
+  ## ```nim
+  ## let lit42 = newLiteralExpression(42'i32)
+  ## let litStr = newLiteralExpression("hello")
+  ## ```
   let datum = newDatum(value)
   result = newLiteralExpression(datum)
 
@@ -856,9 +857,10 @@ proc newFieldExpression*(name: sink string): Expression =
   ## Creates a field reference expression.
   ##
   ## Example:
-  ##   ```nim
-  ##   let ageField = newFieldExpression("age")
-  ##   ```
+  ##
+  ## ```nim
+  ## let ageField = newFieldExpression("age")
+  ## ```
   let cname = name.cstring
   new(result)
   result[] = ExpressionObj(
@@ -881,11 +883,12 @@ proc newCallExpression*(
   ## "divide", "and", "or", "invert"
   ##
   ## Example:
-  ##   ```nim
-  ##   let age = newFieldExpression("age")
-  ##   let threshold = newLiteralExpression(21'i32)
-  ##   let isAdult = newCallExpression("greater_equal", [age, threshold])
-  ##   ```
+  ##
+  ## ```nim
+  ## let age = newFieldExpression("age")
+  ## let threshold = newLiteralExpression(21'i32)
+  ## let isAdult = newCallExpression("greater_equal", [age, threshold])
+  ## ```
   let cfunc = function.cstring
   var argList = newGList[ptr GArrowExpression]()
   var childExprs = newSeqOfCap[Expression](args.len)
@@ -1089,7 +1092,9 @@ proc `<=`*[T: DatumCompatible](a: Expression, b: T): Expression =
 # These build Arrow expression trees and return Expression (not bool), so
 # Nim's InvalidCmpOp warning does not apply; they must keep their direction
 # because `a > b` cannot be rewritten to `b < a` (T is not an Expression).
-{.push warning[InvalidCmpOp]: off.}
+# Nim older than 2.4 does not know the warning and rejects the pragma.
+when (NimMajor, NimMinor) >= (2, 4):
+  {.push warning[InvalidCmpOp]: off.}
 
 proc `!=`*[T: DatumCompatible](a: Expression, b: T): Expression =
   neq(a, b)
@@ -1100,7 +1105,8 @@ proc `>`*[T: DatumCompatible](a: Expression, b: T): Expression =
 proc `>=`*[T: DatumCompatible](a: Expression, b: T): Expression =
   ge(a, b)
 
-{.pop.}
+when (NimMajor, NimMinor) >= (2, 4):
+  {.pop.}
 
 # ============================================================================
 # Operator Overloading — Logical
@@ -1449,7 +1455,7 @@ proc evaluateComparisonAgainstBounds*(
     literal: Expression,
 ): BoundResult =
   ## Evaluates whether a comparison `field <op> literal` can be
-  ## determined from the known bounds [min, max] of the field.
+  ## determined from the known bounds `min` and `max` of the field.
   ##
   ## Key insight from Arrow's implementation:
   ##

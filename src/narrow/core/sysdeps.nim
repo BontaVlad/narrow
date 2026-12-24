@@ -101,12 +101,14 @@ else:
     # from different Arrow releases would link but mix ABIs.
     let versions = pkgConfigRun("--modversion " & ArrowGlibModules).splitLines()
     let modules = ArrowGlibModules.splitWhitespace()
+    # `nim check` skips commands and reports success without any output.
+    let skipped = versions == @[""]
     for i in 1 ..< versions.len:
       if parseVersion(versions[i]) != parseVersion(versions[0]):
         error("narrow: Arrow GLib libraries come from different releases: " &
           modules[0] & " " & versions[0] & ", " & modules[i] & " " &
           versions[i] & ". Install them from one Arrow release.")
-    parseVersion(versions[0])
+    if skipped: MinArrowGlib else: parseVersion(versions[0])
 
   const ArrowGlibVersion*: ArrowGlibVer =
     when narrowArrowVersion.len > 0: parseVersion(narrowArrowVersion)

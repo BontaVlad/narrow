@@ -1,9 +1,6 @@
 import unittest2
 import ../src/narrow
 
-template typeCodes(codes: varargs[int8]): (ptr int8, int) =
-  (unsafeAddr codes[0], codes.len)
-
 suite "Union - Data Types":
   test "create sparse union data type":
     let f1 = newField[int32]("a")

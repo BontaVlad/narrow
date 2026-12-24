@@ -110,13 +110,14 @@ proc execute*(
   ##   then extract the value appropriately.
   ##
   ## Example:
-  ##   .. code-block:: nim
-  ##     let addFn = find("add")
-  ##     let a = newDatum(newArray(@[1'i32, 2, 3]))
-  ##     let b = newDatum(newArray(@[10'i32, 20, 30]))
-  ##     let result = addFn.execute([a, b])
-  ##     if result.isArray:
-  ##       echo "Result is an array"
+  ##
+  ## .. code-block:: nim
+  ##   let addFn = find("add")
+  ##   let a = newDatum(newArray(@[1'i32, 2, 3]))
+  ##   let b = newDatum(newArray(@[10'i32, 20, 30]))
+  ##   let result = addFn.execute([a, b])
+  ##   if result.isArray:
+  ##     echo "Result is an array"
 
   # Build argument list
   var argList = newGList[ptr GArrowDatum]()
@@ -152,12 +153,13 @@ proc call*(
   ##   The result as a Datum. Use `.isArray`, `.isScalar`, etc. to check the kind.
   ##
   ## Example:
-  ##   .. code-block:: nim
-  ##     let a = newDatum(newArray(@[1'i32, 2, 3]))
-  ##     let b = newDatum(newArray(@[10'i32, 20, 30]))
-  ##     let result = call("add", [a, b])
-  ##     if result.isArray:
-  ##       echo "Result is an array"
+  ##
+  ## .. code-block:: nim
+  ##   let a = newDatum(newArray(@[1'i32, 2, 3]))
+  ##   let b = newDatum(newArray(@[10'i32, 20, 30]))
+  ##   let result = call("add", [a, b])
+  ##   if result.isArray:
+  ##     echo "Result is an array"
 
   let fn = find(name)
   result = fn.execute(args, options, ctx)

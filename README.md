@@ -101,7 +101,7 @@ nimble install narrow
 Or add it to your `.nimble` file:
 
 ```nim
-requires "narrow >= 0.1.0"
+requires "narrow >= 0.1.1"
 ```
 
 This README and the documentation describe the `main` branch. To install that

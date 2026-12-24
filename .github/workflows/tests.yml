@@ -15,21 +15,28 @@ permissions:
 
 jobs:
   linux:
-    name: tests (ubuntu-24.04)
+    name: tests (ubuntu-24.04, Nim ${{ matrix.nim }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest version narrow.nimble allows, and the newest.
+        nim: ["2.2.6", stable]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: ./.github/actions/setup
+        with:
+          nim: ${{ matrix.nim }}
 
       # Nim only recompiles the C files that changed.
       - name: Cache compiled tests
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/nim
-          key: ${{ runner.os }}-tests-${{ hashFiles('src/**', 'tests/**', 'justfile') }}
-          restore-keys: ${{ runner.os }}-tests-
+          key: ${{ runner.os }}-tests-${{ matrix.nim }}-${{ hashFiles('src/**', 'tests/**', 'justfile') }}
+          restore-keys: ${{ runner.os }}-tests-${{ matrix.nim }}-
 
       - name: Test
         run: just parallel=true mode=debug cores=4 test
@@ -42,7 +49,7 @@ jobs:
       run:
         shell: msys2 {0}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: msys2/setup-msys2@v2
         with:

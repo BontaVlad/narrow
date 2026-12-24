@@ -493,7 +493,7 @@ proc appendValues*[T](builder: ArrayBuilder[T], values: Array[T]) =
       g_free(data)
   else:
     for i in 0 ..< n:
-      if valid.len > 0 and valid[i] == 0:
+      if not validPtr.isNil and valid[i] == 0:
         builder.appendNull()
       else:
         builder.append(values[i])

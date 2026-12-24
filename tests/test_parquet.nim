@@ -9,7 +9,6 @@ import
     column/metadata,
     io/parquet,
     types/gtypes,
-    column/primitive,
     tabular/batch,
     compute/expressions,
   ]
@@ -212,7 +211,7 @@ proc parquetColumnCodecs(uri: string): seq[ParquetColumnCodec] =
 suite "Reading parquet":
   test "read parquet file localFileSystem":
     let uri = getCurrentDir() & "/tests/fatboy.parquet"
-    let table = readTable(uri)
+    check readTable(uri).nRows > 0
 
   test "read parquet and verify schema fields":
     let uri = getCurrentDir() & "/tests/fatboy.parquet"
@@ -1082,7 +1081,6 @@ suite "Filtering parquet at reading":
       let table = newArrowTable(schema, newArray(ids), newArray(types), newArray(scores))
       writeTable(table, uri)
 
-    let id = col("id")
     let typeCol = col("type")
     let score = col("score")
     
@@ -1109,7 +1107,6 @@ suite "Filtering parquet at reading":
         table = newArrowTable(schema, ids, values)
       writeTable(table, uri)
 
-    let id = col("id")
     let value = col("value")
     # Note: This tests if we can compare int and float properly
     let filter = value >= 2.0'f64

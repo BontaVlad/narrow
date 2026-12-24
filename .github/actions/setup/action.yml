@@ -5,11 +5,14 @@ inputs:
   packages:
     description: Extra Nim packages to install, separated by spaces
     default: ""
+  nim:
+    description: Nim version to install on Linux, such as 2.2.6, or stable
+    default: stable
 
 runs:
   using: composite
   steps:
-    - uses: extractions/setup-just@v2
+    - uses: extractions/setup-just@v4
 
     # ---- Linux: Ubuntu lacks the GLib 2.86 that narrow needs ----
     - name: Set library paths (Linux)
@@ -23,7 +26,7 @@ runs:
     - name: Cache GLib 2.86
       if: runner.os == 'Linux'
       id: cache-glib
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: /opt/glib
         key: ${{ runner.os }}-glib-2.86.4
@@ -105,10 +108,13 @@ runs:
     - name: Install Nim (Linux)
       if: runner.os == 'Linux'
       shell: bash
+      env:
+        NIM: ${{ inputs.nim }}
       run: |
         cd "$RUNNER_TEMP"
         CURL="curl -fsSL --retry 5 --retry-all-errors"
-        FILE=nim-$($CURL https://nim-lang.org/channels/stable)-linux_x64.tar.xz
+        if [ "$NIM" = stable ]; then NIM=$($CURL https://nim-lang.org/channels/stable); fi
+        FILE=nim-$NIM-linux_x64.tar.xz
         $CURL -O https://nim-lang.org/download/$FILE
         $CURL https://nim-lang.org/download/$FILE.sha256 | sha256sum -c -
         mkdir -p "$HOME/nim"
@@ -123,10 +129,10 @@ runs:
 
     - name: Cache Nim packages
       id: cache-pkgs
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: ~/.nimble
-        key: ${{ runner.os }}-nimble-${{ inputs.packages }}-${{ hashFiles('narrow.nimble') }}
+        key: ${{ runner.os }}-nimble-${{ inputs.nim }}-${{ inputs.packages }}-${{ hashFiles('narrow.nimble') }}
 
     - name: Install Nim packages
       if: steps.cache-pkgs.outputs.cache-hit != 'true'

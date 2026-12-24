@@ -393,7 +393,8 @@ suite "FileSystem high level":
     outStream.write("Hello world")
     outStream.close()
 
-    let fs = fp.openInputStream(filename)
+    let inStream = fp.openInputStream(filename)
+    check inStream.readString(11) == "Hello world"
 
 suite "FileSystem - Memory Stress Tests":
   var fixture: TestFixture

@@ -65,10 +65,11 @@ proc sortIndices*[T](arr: Array[T], order: SortOrder = Ascending): Array[uint64]
   ## Return indices that would sort the array in the given order.
   ##
   ## Example:
-  ##   .. code-block:: nim
-  ##     let arr = newArray(@[3'i32, 1, 2])
-  ##     let idx = sortIndices(arr)        # [1, 2, 0]
-  ##     let sorted = take(arr, idx)       # [1, 2, 3]
+  ##
+  ## .. code-block:: nim
+  ##   let arr = newArray(@[3'i32, 1, 2])
+  ##   let idx = sortIndices(arr)        # [1, 2, 0]
+  ##   let sorted = take(arr, idx)       # [1, 2, 3]
   let handle = verify garrow_array_sort_indices(arr.toPtr, order.GArrowSortOrder)
   result = newArray[uint64](cast[ptr GArrowArray](handle))
 
@@ -76,9 +77,10 @@ proc sortIndices*(table: ArrowTable, keys: openArray[SortKey]): Array[uint64] =
   ## Return indices that would sort the table by the given sort keys.
   ##
   ## Example:
-  ##   .. code-block:: nim
-  ##     let idx = sortIndices(table, @[newSortKey("age", Ascending)])
-  ##     let sorted = take(table, idx)
+  ##
+  ## .. code-block:: nim
+  ##   let idx = sortIndices(table, @[newSortKey("age", Ascending)])
+  ##   let sorted = take(table, idx)
   let options = newSortOptions(keys)
   let handle = verify garrow_table_sort_indices(table.toPtr, options.toPtr)
   result = newArray[uint64](cast[ptr GArrowArray](handle))
@@ -91,10 +93,11 @@ proc take*[T](arr: Array[T], indices: Array[uint64]): Array[T] =
   ## Return a new array with elements selected by the given indices.
   ##
   ## Example:
-  ##   .. code-block:: nim
-  ##     let arr = newArray(@[10'i32, 20, 30])
-  ##     let result = take(arr, newArray(@[2'u64, 0, 1]))
-  ##     # result == [30, 10, 20]
+  ##
+  ## .. code-block:: nim
+  ##   let arr = newArray(@[10'i32, 20, 30])
+  ##   let result = take(arr, newArray(@[2'u64, 0, 1]))
+  ##   # result == [30, 10, 20]
   let options = newTakeOptions()
   let handle = verify garrow_array_take(arr.toPtr, indices.toPtr, options.toPtr)
   result = newArray[T](handle)
