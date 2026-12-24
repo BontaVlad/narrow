@@ -95,17 +95,17 @@ Build and run your programs from that terminal too, because the compiler,
 ### 2. Install narrow
 
 ```bash
-nimble install "narrow@#head"
+nimble install narrow
 ```
 
 Or add it to your `.nimble` file:
 
 ```nim
-requires "narrow#head"
+requires "narrow >= 0.1.0"
 ```
 
-This README and the documentation describe the `main` branch. The last tagged
-release, 0.0.1, is much older and lacks some of what is shown here.
+This README and the documentation describe the `main` branch. To install that
+instead of the latest release, use `nimble install "narrow@#head"`.
 
 ### 3. Compile
 
