@@ -53,13 +53,13 @@ test-arc: (_run-tests "false" "4" "arc" "debug" "true")
 
 # Supported Arrow GLib releases, oldest first (keep in sync with
 # MinArrowGlib/MaxTestedArrowGlib in src/narrow/core/sysdeps.nim).
-arrow_versions := "24.0.0 25.0.1 26.0.1"
+arrow_versions := "24.0.0 25.0.1 26.0.1 27.0.0"
 
 # Sources are mounted read-only; nothing is installed on the host. Extra args
 # are recipes to run inside (default: test-debug test-release), e.g.
 #   just docker-test 24.0.0 test-release
 # Run the suites in a clean Ubuntu container against one Arrow GLib release.
-docker-test arrow="26.0.1" *recipes="":
+docker-test arrow="27.0.0" *recipes="":
     docker build -q -t narrow-test:arrow-{{arrow}} --build-arg ARROW_VERSION={{arrow}} docker
     docker run --rm --cap-add=SYS_PTRACE -v "{{justfile_directory()}}:/src/narrow:ro" narrow-test:arrow-{{arrow}} {{recipes}}
 

@@ -62,7 +62,7 @@ describes the `main` branch; to install that instead of the latest release, use
 
 ## Check the Arrow GLib version
 
-narrow supports Arrow GLib 24.0.0 and newer, and is tested up to 26.0.1.
+narrow supports Arrow GLib 24.0.0 and newer, and is tested up to 27.0.0.
 A newer release builds with a warning. An older release or a missing package
 stops the build with an error that lists the packages to install. Arrow
 modules from different releases also stop it, and the error names the
