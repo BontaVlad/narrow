@@ -89,7 +89,7 @@ runs:
         version: 1.1
 
     # ---- macOS ----
-    - name: Install Arrow GLib (macOS)
+    - name: Install Nim and Arrow GLib (macOS)
       if: runner.os == 'macOS'
       shell: bash
       env:
@@ -97,36 +97,29 @@ runs:
         HOMEBREW_NO_INSTALL_CLEANUP: "1"
         HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
       run: |
-        brew install apache-arrow-glib pkg-config
+        brew install nim apache-arrow-glib pkg-config
         echo "PKG_CONFIG_PATH=$(brew --prefix)/lib/pkgconfig:$(brew --prefix libffi)/lib/pkgconfig" >> "$GITHUB_ENV"
 
     # ---- Nim ----
-    # The week in the key picks up new stable Nim releases.
-    - name: Get the week
-      id: week
-      shell: bash
-      run: echo "week=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
-
-    - name: Cache Nim
-      id: cache-nim
-      uses: actions/cache@v4
-      with:
-        path: nimdir
-        key: ${{ runner.os }}-${{ runner.arch }}-nim-stable-${{ steps.week.outputs.week }}
-
-    - name: Install Nim
-      if: steps.cache-nim.outputs.cache-hit != 'true'
-      uses: iffy/install-nim@v5
-      with:
-        version: binary:stable
-      env:
-        GITHUB_TOKEN: ${{ github.token }}
-
-    - name: Add Nim to PATH
+    # nim-lang.org has no macOS builds, so there it comes from Homebrew, above.
+    - name: Install Nim (Linux)
+      if: runner.os == 'Linux'
       shell: bash
       run: |
-        echo "$GITHUB_WORKSPACE/nimdir/bin" >> "$GITHUB_PATH"
+        cd "$RUNNER_TEMP"
+        CURL="curl -fsSL --retry 5 --retry-all-errors"
+        FILE=nim-$($CURL https://nim-lang.org/channels/stable)-linux_x64.tar.xz
+        $CURL -O https://nim-lang.org/download/$FILE
+        $CURL https://nim-lang.org/download/$FILE.sha256 | sha256sum -c -
+        mkdir -p "$HOME/nim"
+        tar xJf $FILE -C "$HOME/nim" --strip-components=1
+        echo "$HOME/nim/bin" >> "$GITHUB_PATH"
+
+    - name: Add Nim packages to PATH
+      shell: bash
+      run: |
         echo "$HOME/.nimble/bin" >> "$GITHUB_PATH"
+        nim --version | head -1
 
     - name: Cache Nim packages
       id: cache-pkgs
