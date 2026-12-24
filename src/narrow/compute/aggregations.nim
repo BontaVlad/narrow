@@ -45,18 +45,20 @@ proc mean*[T: ArrowNumeric](arr: Array[T]): float64 =
   ## Compute the arithmetic mean of a numeric array.
   ##
   ## Example:
-  ##   .. code-block:: nim
-  ##     let arr = newArray(@[1'i32, 2, 3, 4, 5])
-  ##     echo mean(arr)  # 3.0
+  ##
+  ## .. code-block:: nim
+  ##   let arr = newArray(@[1'i32, 2, 3, 4, 5])
+  ##   echo mean(arr)  # 3.0
   result = verify(garrow_numeric_array_mean(cast[ptr GArrowNumericArray](arr.toPtr)))
 
 proc sum*[T: ArrowSignedInt](arr: Array[T]): int64 =
   ## Compute the sum of a signed integer array.
   ##
   ## Example:
-  ##   .. code-block:: nim
-  ##     let arr = newArray(@[1'i32, 2, 3, 4, 5])
-  ##     echo sum(arr)  # 15
+  ##
+  ## .. code-block:: nim
+  ##   let arr = newArray(@[1'i32, 2, 3, 4, 5])
+  ##   echo sum(arr)  # 15
   when T is int8:
     result = verify(garrow_int8_array_sum(cast[ptr GArrowInt8Array](arr.toPtr)))
   elif T is int16:
@@ -88,10 +90,11 @@ proc count*(arr: Array, options: CountOptions = newCountOptions()): int64 =
   ## Count elements in an array according to the given mode.
   ##
   ## Example:
-  ##   .. code-block:: nim
-  ##     let arr = newArray(@[1'i32, 2, 3])
-  ##     echo count(arr)              # 3
-  ##     echo count(arr, OnlyValid)   # 3
+  ##
+  ## .. code-block:: nim
+  ##   let arr = newArray(@[1'i32, 2, 3])
+  ##   echo count(arr)              # 3
+  ##   echo count(arr, OnlyValid)   # 3
   result = verify(garrow_array_count(arr.toPtr, options.handle))
 
 proc countValues*[T](arr: Array[T]): nested.StructArray =
@@ -99,10 +102,11 @@ proc countValues*[T](arr: Array[T]): nested.StructArray =
   ## Returns a StructArray with fields ``values`` and ``counts``.
   ##
   ## Example:
-  ##   .. code-block:: nim
-  ##     let arr = newArray(@[1'i32, 2, 1, 2, 1])
-  ##     let cv = countValues(arr)
-  ##     # cv has two child arrays: values [1, 2] and counts [3, 2]
+  ##
+  ## .. code-block:: nim
+  ##   let arr = newArray(@[1'i32, 2, 1, 2, 1])
+  ##   let cv = countValues(arr)
+  ##   # cv has two child arrays: values [1, 2] and counts [3, 2]
   let handle = verify(garrow_array_count_values(arr.toPtr))
   result = newStructArray(handle)
 

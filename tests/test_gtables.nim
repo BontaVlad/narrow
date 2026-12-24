@@ -1,6 +1,6 @@
 import std/[strutils]
 import unittest2
-import ../src/narrow/[core/ffi, tabular/table, types/gtypes, column/primitive, column/primitive, column/metadata, column/nested, column/union, column/dictionary, tabular/batch, compute/acero]
+import ../src/narrow/[core/ffi, tabular/table, types/gtypes, column/primitive, column/metadata, column/nested, column/union, column/dictionary, tabular/batch, compute/acero]
 
 suite "ArrowTable Construction Tests":
 

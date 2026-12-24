@@ -19,14 +19,14 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: ./.github/actions/setup
         with:
           packages: nimibook
 
       - name: Cache compiled pages
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/nim
           key: ${{ runner.os }}-docs-${{ hashFiles('src/**', 'docs/cookbook/**') }}
@@ -45,9 +45,9 @@ jobs:
         run: |
           perl -pi -e 's#</body>#<p><a href="cookbook/cookbook.html">Cookbook</a></p></body>#' docs/index.html
 
-      - uses: actions/configure-pages@v4
+      - uses: actions/configure-pages@v6
 
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: docs
 
@@ -61,4 +61,4 @@ jobs:
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

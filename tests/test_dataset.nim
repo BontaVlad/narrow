@@ -97,14 +97,14 @@ suite "Dataset":
     let ids = newArray(@[1'i32, 2, 3, 4])
     let names = newArray(@["alpha", "beta", "gamma", "delta"])
     let table = newArrowTable(schema, ids, names)
+    let source = fixture / "source.parquet"
     let uri = fixture / "written.parquet"
+    writeTable(table, source)
 
-    let ds = newDataset(fixture / ".")
-    let scanner = ds.newScannerBuilder().finish()
+    let scanner = newDataset(source).newScannerBuilder().finish()
     writeDatasetFromScanner(scanner, uri, newFileFormat(Parquet))
 
-    let fs = newLocalFileSystem()
-    check fs.getFileInfo(uri).exists
+    check newDataset(uri).toTable() == table
 
   test "Write partitioned dataset from table":
     let schema = newSchema([

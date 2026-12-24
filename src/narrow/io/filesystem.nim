@@ -460,7 +460,7 @@ proc readAll*(stream: InputStream, chunkSize: int64 = 65536): seq[byte] =
     result.add(chunk)
 
 proc readString*(stream: InputStream, nBytes: int64): string =
-  ## Read nBytes as a string (avoids intermediate seq[byte] allocation).
+  ## Read nBytes as a string (avoids an intermediate `seq[byte]`).
   let gbytes = verify garrow_readable_read_bytes(stream.asReadable, nBytes.gint64)
   if gbytes == nil:
     return ""

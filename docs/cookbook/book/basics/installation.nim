@@ -56,7 +56,7 @@ narrow needs Nim 2.2.6 or later. Install it with Nimble:
 nimble install narrow
 ```
 
-Or add it to your `.nimble` file with `requires "narrow >= 0.1.0"`. This book
+Or add it to your `.nimble` file with `requires "narrow >= 0.1.1"`. This book
 describes the `main` branch; to install that instead of the latest release, use
 `nimble install "narrow@#head"`.
 

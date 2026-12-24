@@ -174,9 +174,8 @@ suite "TimestampArray - Building and Operations":
 suite "Date32Array - Building and Operations":
 
   test "Create Date32ArrayBuilder":
-    let builder = newDate32ArrayBuilder()
-    # Builder created successfully if this doesn't raise
-    check true
+    var builder = newDate32ArrayBuilder()
+    check builder.finish().len == 0
 
   test "Append to Date32Array":
     var builder = newDate32ArrayBuilder()
@@ -185,9 +184,7 @@ suite "Date32Array - Building and Operations":
     builder.append(d1)
     builder.append(d2)
     builder.append(d1)
-    let arr = builder.finish()
-    # Array created successfully if this doesn't raise
-    check true
+    check builder.finish().len == 3
 
   test "Append Option to Date32Array":
     var builder = newDate32ArrayBuilder()
@@ -196,7 +193,8 @@ suite "Date32Array - Building and Operations":
     builder.append(none(Date32))
     builder.append(some(d))
     let arr = builder.finish()
-    check true
+    check arr.len == 3
+    check arr.isNull(1)
 
   test "Date32Array indexing":
     var builder = newDate32ArrayBuilder()
@@ -240,8 +238,7 @@ suite "Memory Management - Temporal Types":
     let arr1 = builder.finish()
     let arr2 = arr1
     let arr3 = arr2
-    # Arrays created successfully if this doesn't raise
-    check true
+    check arr3.len == 1
 
   test "Rapid allocation and deallocation":
     for i in 0..100:

@@ -258,7 +258,6 @@ proc `=copy`*[K, V](dest: var MapArray[K, V], src: MapArray[K, V]) =
 proc newMapArray*[K, V](
     offsets: Array[int32], keys: Array[K], items: Array[V]
 ): MapArray[K, V] =
-  var err: ptr GError
   let handle = verify garrow_map_array_new(
     cast[ptr GArrowArray](offsets.toPtr), keys.toPtr, items.toPtr
   )

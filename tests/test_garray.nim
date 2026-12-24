@@ -571,7 +571,7 @@ suite "Array - Error Handling: Memory Extremes":
     for cycle in 0..1000:
       var builder = newArrayBuilder[int32]()
       builder.append(1'i32)
-      let arr = builder.finish()
+      check builder.finish().len == 1
       # Array and builder destroyed at end of iteration
   
   test "Deep copy chain":

@@ -1,6 +1,6 @@
 import std/[os, strformat, strutils, sequtils, parseutils]
 
-version       = "0.1.0"
+version       = "0.1.1"
 author        = "Sergiu Vlad Bonta"
 description   = "A Nim wrapper around the Apache Arrow C API."
 license       = "MIT"

@@ -1,6 +1,6 @@
 import std/options
 import unittest2
-import ../src/narrow/[core/ffi, compute/filters, column/primitive, column/primitive,
+import ../src/narrow/[core/ffi, compute/filters, column/primitive,
     column/metadata, tabular/table]
 
 suite "Filters - Creation":

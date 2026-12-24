@@ -180,11 +180,17 @@ proc `/`*(fixture: TestFixture, subpath: string): string {.inline.} =
 proc cleanup*(fixture: TestFixture) =
   ## Remove the test directory and all its contents.
   ## Call this in teardown to clean up after each test.
-  try:
-    if dirExists(fixture.basePath):
+  ## Arrow's threads can close a file just after a scan returns, and Windows
+  ## can't delete open files, so this retries for up to two seconds. After that
+  ## it raises, because something is leaking the file.
+  for attempt in 1 .. 100:
+    try:
       removeDir(fixture.basePath)
-  except:
-    stderr.writeLine("Warning: Failed to cleanup test directory: " & fixture.basePath)
+      return
+    except OSError:
+      if attempt == 100:
+        raise
+      sleep(20)
 
 proc `=destroy`*(fixture: TestFixture) =
   ## RAII cleanup - no-op by default.

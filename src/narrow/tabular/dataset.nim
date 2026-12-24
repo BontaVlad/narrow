@@ -624,10 +624,11 @@ iterator scan*(scanner: Scanner): RecordBatch =
   ## Batches are yielded one at a time as the underlying reader produces them.
   ##
   ## Example:
-  ##   .. code-block:: nim
-  ##     let scanner = dataset.newScannerBuilder().setFilter(filter).finish()
-  ##     for batch in scanner.scan():
-  ##       echo batch.len
+  ##
+  ## .. code-block:: nim
+  ##   let scanner = dataset.newScannerBuilder().setFilter(filter).finish()
+  ##   for batch in scanner.scan():
+  ##     echo batch.len
   let reader = scanner.toRecordBatchReader()
   for batch in batches(reader):
     yield batch
@@ -650,14 +651,15 @@ proc openFileWriter*(
   ## Opens a file writer for writing record batches
   ##
   ## Example:
-  ##   .. code-block:: nim
-  ##     let format = newFileFormat(Parquet)
-  ##     let localFs = newLocalFileSystem()
-  ##     let outputStream = localFs.openOutputStream("/data/output.parquet")
-  ##     let opts = format.getDefaultWriteOptions()
-  ##     let writer = openFileWriter(format, outputStream, localFs, "/data/output.parquet", schema, opts)
-  ##     writer.writeRecordBatch(batch)
-  ##     writer.finish()
+  ##
+  ## .. code-block:: nim
+  ##   let format = newFileFormat(Parquet)
+  ##   let localFs = newLocalFileSystem()
+  ##   let outputStream = localFs.openOutputStream("/data/output.parquet")
+  ##   let opts = format.getDefaultWriteOptions()
+  ##   let writer = openFileWriter(format, outputStream, localFs, "/data/output.parquet", schema, opts)
+  ##   writer.writeRecordBatch(batch)
+  ##   writer.finish()
   let handle = verify gadataset_file_format_open_writer(
     format.toPtr, destination.handle, fs.handle, path.cstring, schema.toPtr,
     options.toPtr,
@@ -686,10 +688,11 @@ proc writeDatasetFromScanner*(
   ## `FileSystemDatasetWriteOptions` if you need partitioned output.
   ##
   ## Example:
-  ##   .. code-block:: nim
-  ##     let scanner = dataset.newScannerBuilder().setFilter(filter).finish()
-  ##     let format = newFileFormat(Parquet)
-  ##     writeDatasetFromScanner(scanner, "/data/filtered.parquet", format, options=format.getDefaultWriteOptions())
+  ##
+  ## .. code-block:: nim
+  ##   let scanner = dataset.newScannerBuilder().setFilter(filter).finish()
+  ##   let format = newFileFormat(Parquet)
+  ##   writeDatasetFromScanner(scanner, "/data/filtered.parquet", format, options=format.getDefaultWriteOptions())
   let filesystem = newLocalFileSystem()
   let outputStream = filesystem.openOutputStream(path)
   let reader = scanner.toRecordBatchReader()
@@ -702,10 +705,11 @@ proc writeDatasetFromScanner*(scanner: Scanner, path: string, format: FileFormat
   ## Writes data from a scanner to a single file using default write options.
   ##
   ## Example:
-  ##   .. code-block:: nim
-  ##     let scanner = dataset.newScannerBuilder().setFilter(filter).finish()
-  ##     let format = newFileFormat(Parquet)
-  ##     writeDatasetFromScanner(scanner, "/data/filtered.parquet", format)
+  ##
+  ## .. code-block:: nim
+  ##   let scanner = dataset.newScannerBuilder().setFilter(filter).finish()
+  ##   let format = newFileFormat(Parquet)
+  ##   writeDatasetFromScanner(scanner, "/data/filtered.parquet", format)
   writeDatasetFromScanner(scanner, path, format, format.getDefaultWriteOptions())
 
 proc `baseDir=`*(opts: var FileSystemDatasetWriteOptions, dir: string) =
@@ -772,11 +776,12 @@ proc writeDataset*(
   ## Writes a table to a partitioned dataset.
   ##
   ## Example:
-  ##   .. code-block:: nim
-  ##     let schema = newSchema([newField[int32]("year"), newField[int32]("value")])
-  ##     let table = newArrowTable(schema, years, values)
-  ##     let part = newHivePartitioning(newSchema([newField[int32]("year")]))
-  ##     writeDataset(table, "/data/partitioned", newFileFormat(Parquet), partitioning=part)
+  ##
+  ## .. code-block:: nim
+  ##   let schema = newSchema([newField[int32]("year"), newField[int32]("value")])
+  ##   let table = newArrowTable(schema, years, values)
+  ##   let part = newHivePartitioning(newSchema([newField[int32]("year")]))
+  ##   writeDataset(table, "/data/partitioned", newFileFormat(Parquet), partitioning=part)
   let fs = newLocalFileSystem()
   let reader = newRecordBatchReader(table)
   let scanner = newScannerBuilder(reader).finish()
